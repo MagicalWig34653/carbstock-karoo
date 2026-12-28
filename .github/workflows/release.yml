@@ -1,0 +1,66 @@
+name: Release
+# A version tag (v0.5) runs all tests, then builds, signs, tries and publishes the APK. Pull requests can never start this
+# workflow, so the signing key is out of their reach.
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      packages: read
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # no Gradle cache here: what gets signed is built from nothing but this tag
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: The tag must be the version of the app
+        run: grep -qF "versionName = \"${GITHUB_REF_NAME#v}\"" app/build.gradle.kts
+      - name: Build
+        run: tools/release.sh build
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Sign
+        run: tools/release.sh sign "$(cat RELEASE_NOTES.txt)"
+        env:
+          CARBSTOCK_SIGNING_KEY: ${{ secrets.CARBSTOCK_SIGNING_KEY }}
+      - name: Fetch the version before
+        # the very first release has no version before it
+        run: |
+          if [ "$(gh release list --limit 1 --json tagName --jq length)" != 0 ]; then
+            gh release download --pattern carbstock.apk --dir build/previous
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+      - name: Create the emulator
+        run: sudo chmod 666 /dev/kvm && mkdir -p "$ANDROID_AVD_HOME" && tools/avd.sh
+      - name: Try the signed APK as an update of the version before
+        run: SKIP_BUILD=1 THEN="tools/smoke.sh build/release/carbstock.apk $(ls build/previous/carbstock.apk 2>/dev/null || true)" tools/e2e.sh none
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        continue-on-error: true
+        with:
+          name: smoke
+          path: build/e2e
+          retention-days: 3
+      - name: Publish
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "CarbStock Karoo ${GITHUB_REF_NAME#v}" --notes-file RELEASE_NOTES.txt build/release/carbstock.apk build/release/manifest.json build/release/SHA256SUMS
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- debug builds only: the tests speak plain HTTP to the emulator itself -->
+    <application android:usesCleartextTraffic="true">
+        <!-- stands in for the ride page of the Karoo in the emulator: hosts the data field -->
+        <activity android:name=".FieldHostActivity" android:exported="true" />
+    </application>
+</manifest>

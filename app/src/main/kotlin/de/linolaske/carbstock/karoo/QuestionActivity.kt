@@ -1,0 +1,172 @@
+package de.linolaske.carbstock.karoo
+
+import android.app.Activity
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import carbstock.core.ANSWER_WITHIN_MS
+import carbstock.core.Answer
+import carbstock.core.DrinkQuestion
+import carbstock.core.KEY_GUARD_MS
+import carbstock.core.Key
+
+/** After the question closed, the Karoo gets this long to report a pause or lap its keys may have caused. */
+private const val SETTLE_MS = 2_000L
+
+/**
+ * The drink question over the lower third of the ride page, for ten seconds. The four hardware keys answer it, each by
+ * its corner; while it is in front it takes them, so that they neither pause the ride nor mark a lap (that is the probe).
+ */
+class QuestionActivity : Activity() {
+    private val app get() = application as App
+    private lateinit var question: DrinkQuestion
+    private var openedAt = 0L
+    private var source = Source.BUTTON
+    private var disturbancesBefore = 0
+    private var how = ""
+    private var done = false
+
+    private lateinit var title: TextView
+    private lateinit var note: TextView
+    private lateinit var keys: List<TextView>
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (question.expire(SystemClock.elapsedRealtime())) { close(); return }
+            draw()
+            app.handler.postDelayed(this, 200)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        source = intent.getStringExtra("source")?.let(Source::valueOf) ?: Source.BUTTON
+        setFinishOnTouchOutside(false)
+        window.setGravity(Gravity.BOTTOM)
+        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setContentView(layout())
+        window.setLayout(MATCH_PARENT, resources.displayMetrics.heightPixels / 3)
+        start()
+    }
+
+    private fun start() {
+        openedAt = SystemClock.elapsedRealtime()
+        question = DrinkQuestion(openedAt, 2)
+        disturbancesBefore = app.disturbances
+        how = ""
+        done = false
+        app.questionShownAt = openedAt
+        app.questionOpen = true
+        app.log("Trinkfrage offen (${describe(source)})")
+        app.handler.removeCallbacks(ticker)
+        ticker.run()
+    }
+
+    private fun describe(s: Source) = when (s) {
+        Source.BUTTON -> "Knopf in der App"
+        Source.DELAYED -> "von selbst nach 20 s"
+        Source.AUTOMATIC -> "von selbst in der Fahrt"
+        Source.FIELD -> "Feld angetippt"
+    }
+
+    private fun press(key: Key, by: String) {
+        if (!question.press(key, SystemClock.elapsedRealtime())) return
+        how = by
+        if (question.answer != null) close() else draw()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val key = Key.of(event.keyCode)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val name = KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")
+            val early = SystemClock.elapsedRealtime() - openedAt < KEY_GUARD_MS
+            app.log("Taste $name" + if (early) " in der ersten Sekunde, ohne Wirkung" else if (key == null) ", unbekannt" else "")
+            if (key != null) press(key, "Taste $name")
+        }
+        // our four keys are swallowed, down and up, even when they have no effect yet
+        return if (key != null) true else super.dispatchKeyEvent(event)
+    }
+
+    private fun close() {
+        if (done) return
+        done = true
+        app.handler.removeCallbacks(ticker)
+        app.questionOpen = false
+        val answer = when (question.answer) {
+            Answer.YES -> "Ja, ${sips(question.sips)}"
+            Answer.NO -> "Nein"
+            else -> "keine Antwort, bleibt offen"
+        }
+        app.log("Trinkfrage: $answer" + if (how.isEmpty()) "" else " ($how)")
+        val app = app
+        val before = disturbancesBefore
+        val wasRecording = app.ride != Ride.IDLE
+        app.handler.postDelayed({
+            app.log(when {
+                !wasRecording -> "Dabei lief keine Fahrt, Pause und Runde nicht geprüft"
+                app.disturbances == before -> "Während der Frage: keine Pause, keine Runde"
+                else -> "ACHTUNG: Während der Frage gab es eine Pause oder Runde"
+            })
+        }, SETTLE_MS)
+        finish()
+    }
+
+    private fun sips(n: Int) = if (n == 1) "1 Schluck" else "$n Schlucke"
+
+    /** Asked again while still open: start over. */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        source = intent.getStringExtra("source")?.let(Source::valueOf) ?: source
+        start()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // covered or left: the item stays open
+        close()
+    }
+
+    private fun draw() {
+        val since = SystemClock.elapsedRealtime() - openedAt
+        title.text = sips(question.sips)
+        note.text = "Getrunken?\nnoch ${((ANSWER_WITHIN_MS - since + 999) / 1000).coerceAtLeast(0)} s"
+        keys.forEach { it.alpha = if (since < KEY_GUARD_MS) 0.35f else 1f }
+    }
+
+    private fun layout(): LinearLayout {
+        fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+        fun key(label: String, k: Key, filled: Boolean) = TextView(this).apply {
+            text = label
+            textSize = 22f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(getColor(if (filled) R.color.on_accent else R.color.ink))
+            setBackgroundColor(getColor(if (filled) R.color.accent else R.color.key))
+            setOnClickListener { press(k, "Tippen") }
+        }
+        val minus = key("−", Key.MINUS, false).apply { contentDescription = "Ein Schluck weniger" }
+        val plus = key("+", Key.PLUS, false).apply { contentDescription = "Ein Schluck mehr" }
+        val no = key("Nein", Key.NO, false)
+        val yes = key("Ja", Key.YES, true)
+        keys = listOf(minus, plus, no, yes)
+        title = TextView(this).apply { textSize = 22f; setTextColor(getColor(R.color.ink)); gravity = Gravity.CENTER; setTypeface(typeface, android.graphics.Typeface.BOLD) }
+        note = TextView(this).apply { textSize = 14f; setTextColor(getColor(R.color.muted)); gravity = Gravity.CENTER }
+        fun row(left: TextView, middle: TextView, right: TextView) = LinearLayout(this).apply {
+            addView(left, LinearLayout.LayoutParams(dp(68), MATCH_PARENT))
+            addView(middle, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+            addView(right, LinearLayout.LayoutParams(dp(68), MATCH_PARENT))
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(getColor(R.color.card))
+            addView(android.view.View(context).apply { setBackgroundColor(getColor(R.color.accent)) }, MATCH_PARENT, dp(3))
+            addView(row(minus, title, plus), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(row(no, note, yes), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(4) })
+        }
+    }
+}

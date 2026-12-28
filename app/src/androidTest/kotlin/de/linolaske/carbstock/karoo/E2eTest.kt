@@ -1,0 +1,227 @@
+package de.linolaske.carbstock.karoo
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.net.ServerSocket
+import java.net.URL
+import kotlin.concurrent.thread
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.fail
+
+/** Every probe of the test app, run in the emulator. The Karoo itself is missing there: its events are fed in. */
+@RunWith(AndroidJUnit4::class)
+class E2eTest {
+    private val instrumentation: Instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val app get() = context.applicationContext as App
+    private val theme get() = InstrumentationRegistry.getArguments().getString("theme") ?: "light"
+
+    @Before fun fresh() {
+        onMain {
+            resumed()?.finish()
+            app.rideState(Ride.IDLE)
+            app.speedMps = null
+            app.prefs.askByItself = false
+            app.prefs.holdBack = true
+            app.prefs.log = ""
+        }
+        SystemClock.sleep(500)
+    }
+
+    @Test fun thePageShowsEveryProbe() {
+        open()
+        for (title in listOf("1 · Trinkfrage", "2 · Feld", "3 · Hinweis", "4 · Punkte", "5 · Text", "6 · Werte", "7 · Hotspot", "8 · Updates", "Protokoll"))
+            waitFor { find(title) != null }
+        shot("page")
+        for ((title, name) in listOf("3 · Hinweis" to "page-map", "6 · Werte" to "page-values", "8 · Updates" to "page-updates")) {
+            scrollTo(title)
+            shot(name)
+        }
+    }
+
+    @Test fun keysAnswerTheQuestionButNotInTheFirstSecond() {
+        open()
+        tap("Frage jetzt zeigen")
+        waitFor { find("2 Schlucke") != null }
+        key(KeyEvent.KEYCODE_NAVIGATE_IN) // "Ja", too early
+        assertTrue(find("2 Schlucke") != null)
+        SystemClock.sleep(1100)
+        key(KeyEvent.KEYCODE_NAVIGATE_NEXT)
+        waitFor { find("3 Schlucke") != null }
+        shot("question")
+        key(KeyEvent.KEYCODE_NAVIGATE_PREVIOUS)
+        key(KeyEvent.KEYCODE_NAVIGATE_PREVIOUS)
+        key(KeyEvent.KEYCODE_NAVIGATE_PREVIOUS)
+        waitFor { find("1 Schluck") != null }
+        key(KeyEvent.KEYCODE_NAVIGATE_IN)
+        waitFor { "Trinkfrage: Ja, 1 Schluck (Taste NAVIGATE_IN)" in log() }
+        assertTrue("in der ersten Sekunde, ohne Wirkung" in log())
+        waitFor { "lief keine Fahrt" in log() }
+    }
+
+    @Test fun backKeyMeansNoAndDoesNotLeaveThePage() {
+        open()
+        tap("Frage jetzt zeigen")
+        waitFor { find("2 Schlucke") != null }
+        key(KeyEvent.KEYCODE_BACK)
+        assertTrue(find("2 Schlucke") != null)
+        SystemClock.sleep(1100)
+        key(KeyEvent.KEYCODE_BACK)
+        waitFor { "Trinkfrage: Nein (Taste BACK)" in log() }
+    }
+
+    @Test fun withoutAnswerTheQuestionClosesAndAPauseDuringItIsReported() {
+        onMain { app.rideState(Ride.RECORDING); app.ask(Source.BUTTON) }
+        waitFor { find("2 Schlucke") != null }
+        onMain { app.rideState(Ride.PAUSED) }
+        waitFor(15_000) { "keine Antwort, bleibt offen" in log() }
+        waitFor { "ACHTUNG" in log() }
+    }
+
+    @Test fun byItselfOnlyWhenWantedAndNotWhileStanding() {
+        onMain { app.rideState(Ride.RECORDING); app.speedMps = 7.0; app.automaticQuestion() }
+        assertTrue("Trinkfrage offen" !in log())
+        onMain { app.prefs.askByItself = true; app.speedMps = 0.0; app.automaticQuestion() }
+        assertTrue("zurückgehalten: du stehst" in log())
+        onMain { app.speedMps = 7.0; app.automaticQuestion() }
+        waitFor { "Trinkfrage offen (von selbst in der Fahrt)" in log() }
+        waitFor { find("2 Schlucke") != null }
+    }
+
+    @Test fun tappingTheFieldOpensTheQuestion() {
+        context.startActivity(Intent().setClassName(context, "de.linolaske.carbstock.karoo.FieldHostActivity")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        waitFor { find("Antippen") != null }
+        shot("field")
+        tap("Antippen")
+        waitFor { "Trinkfrage offen (Feld angetippt)" in log() }
+        waitFor { find("2 Schlucke") != null }
+        SystemClock.sleep(1100)
+        shot("question-over-ride")
+        tap("Ja")
+        waitFor { "Trinkfrage: Ja, 2 Schlucke (Tippen)" in log() }
+    }
+
+    @Test fun theMapButtonAndTheTextArrive() {
+        context.startActivity(Intent(POI_ACTION).setPackage(context.packageName)
+            .putExtra("poiId", "carbstock-1").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        waitFor { "Knopf am Kartenpunkt: angekommen (carbstock-1)" in log() }
+        onMain { app.rideState(Ride.RECORDING); app.rideState(Ride.PAUSED) }
+        assertTrue("Text in der Zwischenablage" in log())
+        open()
+        scrollTo("4 · Punkte")
+        tap("3 Punkte zeigen")
+        waitFor { find("Noch kein Standort") != null }
+    }
+
+    @Test fun thePhoneReachesTheKarooWhileThePageIsOpen() {
+        open()
+        waitFor { find("7 · Hotspot") != null }
+        assertEquals("CarbStock Karoo erreicht.\n", URL("http://127.0.0.1:$PROBE_PORT/").readText())
+        waitFor { "Netz: Aufruf von 127.0.0.1" in log() }
+    }
+
+    @Test fun aNewerVersionIsAnnounced() {
+        val manifest = """{"packageName":"de.linolaske.carbstock.karoo","latestVersionCode":99,"latestVersion":"9.9","releaseNotes":"Probe"}"""
+        val server = ServerSocket(0)
+        thread {
+            server.use { s ->
+                s.accept().use { c ->
+                    c.getInputStream().read(ByteArray(4096))
+                    c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: ${manifest.length}\r\nConnection: close\r\n\r\n$manifest".toByteArray())
+                }
+            }
+        }
+        // the debug build speaks plain HTTP to its own machine only in this test
+        onMain { app.updates.source = "http://127.0.0.1:${server.localPort}/manifest.json"; app.updates.check(force = true) }
+        open()
+        waitFor { find("Version 9.9 ist da") != null }
+        shot("update")
+        onMain { app.updates.source = "" }
+    }
+
+    // --- helpers
+
+    private fun log() = app.prefs.log
+
+    private fun open() {
+        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        waitFor { find("CarbStock · Testversion") != null }
+    }
+
+    private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
+
+    private fun resumed(): Activity? = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).firstOrNull()
+
+    private fun findIn(view: View, text: String): TextView? {
+        if (view.visibility != View.VISIBLE) return null
+        if (view is TextView && (view.text.startsWith(text) && (text != "1 Schluck" || view.text.toString() == text))) return view
+        if (view is ViewGroup) for (i in 0 until view.childCount) findIn(view.getChildAt(i), text)?.let { return it }
+        return null
+    }
+
+    private fun find(text: String): TextView? {
+        var found: TextView? = null
+        onMain { resumed()?.let { found = findIn(it.window.decorView, text) } }
+        return found
+    }
+
+    private fun tap(text: String) {
+        waitFor { find(text) != null }
+        val view = find(text)!!
+        onMain {
+            var target: View = view
+            while (!target.hasOnClickListeners()) target = target.parent as View
+            target.performClick()
+        }
+        instrumentation.waitForIdleSync()
+    }
+
+    private fun scrollTo(text: String) {
+        waitFor { find(text) != null }
+        val view = find(text)!!
+        onMain {
+            var card: View = view.parent as View
+            while (card.parent.parent !is android.widget.ScrollView) card = card.parent as View
+            (card.parent.parent as android.widget.ScrollView).scrollTo(0, card.top)
+        }
+        SystemClock.sleep(600)
+    }
+
+    private fun key(code: Int) {
+        instrumentation.sendKeyDownUpSync(code)
+        SystemClock.sleep(150)
+    }
+
+    private fun waitFor(ms: Long = 8_000, condition: () -> Boolean) {
+        val until = SystemClock.elapsedRealtime() + ms
+        while (!condition()) {
+            if (SystemClock.elapsedRealtime() > until) { shot("failed"); fail("Not reached. Log:\n${log()}") }
+            SystemClock.sleep(100)
+        }
+    }
+
+    private fun shot(name: String) {
+        instrumentation.waitForIdleSync()
+        SystemClock.sleep(400)
+        val picture = instrumentation.uiAutomation.takeScreenshot() ?: return
+        val dir = File(context.getExternalFilesDir(null), "shots").apply { mkdirs() }
+        File(dir, "$name-$theme.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+}
