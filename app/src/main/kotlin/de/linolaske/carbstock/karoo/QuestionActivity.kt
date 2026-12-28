@@ -17,6 +17,8 @@ import carbstock.core.Key
 
 /** After the question closed, the Karoo gets this long to report a pause or lap its keys may have caused. */
 private const val SETTLE_MS = 2_000L
+/** An answer key that never reports its release must not keep the question open. */
+private const val RELEASE_WITHIN_MS = 1_500L
 
 /**
  * The drink question over the lower third of the ride page, for ten seconds. The four hardware keys answer it, each by
@@ -30,6 +32,9 @@ class QuestionActivity : Activity() {
     private var disturbancesBefore = 0
     private var how = ""
     private var done = false
+    /** The key that answered and is still held down. */
+    private var held: Key? = null
+    private val releaseOverdue = Runnable { close() }
 
     private lateinit var title: TextView
     private lateinit var note: TextView
@@ -60,6 +65,8 @@ class QuestionActivity : Activity() {
         disturbancesBefore = app.disturbances
         how = ""
         done = false
+        held = null
+        app.handler.removeCallbacks(releaseOverdue)
         app.questionShownAt = openedAt
         app.questionOpen = true
         app.log("Trinkfrage offen (${describe(source)})")
@@ -77,7 +84,7 @@ class QuestionActivity : Activity() {
     private fun press(key: Key, by: String) {
         if (!question.press(key, SystemClock.elapsedRealtime())) return
         how = by
-        if (question.answer != null) close() else draw()
+        draw()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -87,7 +94,13 @@ class QuestionActivity : Activity() {
             val early = SystemClock.elapsedRealtime() - openedAt < KEY_GUARD_MS
             app.log("Taste $name" + if (early) " in der ersten Sekunde, ohne Wirkung" else if (key == null) ", unbekannt" else "")
             if (key != null) press(key, "Taste $name")
+            // stay until the release: it would otherwise reach the ride page, where this key pauses or marks a lap
+            if (key != null && held == null && question.answer != null && !done) {
+                held = key
+                app.handler.postDelayed(releaseOverdue, RELEASE_WITHIN_MS)
+            }
         }
+        if (event.action == KeyEvent.ACTION_UP && key != null && key == held) close()
         // our four keys are swallowed, down and up, even when they have no effect yet
         return if (key != null) true else super.dispatchKeyEvent(event)
     }
@@ -96,6 +109,7 @@ class QuestionActivity : Activity() {
         if (done) return
         done = true
         app.handler.removeCallbacks(ticker)
+        app.handler.removeCallbacks(releaseOverdue)
         app.questionOpen = false
         val answer = when (question.answer) {
             Answer.YES -> "Ja, ${sips(question.sips)}"
@@ -147,7 +161,7 @@ class QuestionActivity : Activity() {
             gravity = Gravity.CENTER
             setTextColor(getColor(if (filled) R.color.on_accent else R.color.ink))
             setBackgroundColor(getColor(if (filled) R.color.accent else R.color.key))
-            setOnClickListener { press(k, "Tippen") }
+            setOnClickListener { press(k, "Tippen"); if (question.answer != null) close() }
         }
         val minus = key("−", Key.MINUS, false).apply { contentDescription = "Ein Schluck weniger" }
         val plus = key("+", Key.PLUS, false).apply { contentDescription = "Ein Schluck mehr" }

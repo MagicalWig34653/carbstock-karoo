@@ -75,6 +75,20 @@ class E2eTest {
         waitFor { "lief keine Fahrt" in log() }
     }
 
+    /** Were the question gone on the press, the release would reach the ride page: pause or lap on a Karoo. */
+    @Test fun theQuestionStaysUntilTheAnswerKeyIsReleased() {
+        open()
+        tap("Frage jetzt zeigen")
+        waitForQuestion()
+        SystemClock.sleep(1100)
+        instrumentation.sendKeySync(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_NAVIGATE_IN))
+        SystemClock.sleep(400)
+        onMain { assertTrue(resumed() is QuestionActivity, "closed before the key was released") }
+        instrumentation.sendKeySync(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_NAVIGATE_IN))
+        waitFor { "Trinkfrage: Ja, 2 Schlucke (Taste NAVIGATE_IN)" in log() }
+        waitFor { find("CarbStock · Testversion") != null }
+    }
+
     @Test fun backKeyMeansNoAndDoesNotLeaveThePage() {
         open()
         tap("Frage jetzt zeigen")
