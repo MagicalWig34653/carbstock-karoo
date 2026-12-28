@@ -3,7 +3,9 @@ package de.linolaske.carbstock.karoo
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Typeface
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -19,7 +21,10 @@ import android.widget.TextView
 import io.hammerhead.karooext.models.Symbol
 
 private const val DELAY_MS = 20_000L
+private const val DARK_MS = 120_000L
 private const val LOG_SHOWN = 40
+/** The door for the iPhone closes by itself. */
+private const val HOTSPOT_MS = 5 * 60_000L
 
 /** One page: a card per probe with what to do, what should happen and what has happened. */
 class MainActivity : Activity() {
@@ -30,12 +35,7 @@ class MainActivity : Activity() {
     private val hotspot = HotspotProbe { from -> app.log("Netz: Aufruf von $from beantwortet") }
     private val say = HashMap<String, String>()
 
-    private val ticker = object : Runnable {
-        override fun run() {
-            refresh()
-            app.handler.postDelayed(this, 1000)
-        }
-    }
+    private val closeDoor = Runnable { hotspot.stop(); refresh() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,20 +58,30 @@ class MainActivity : Activity() {
         super.onResume()
         app.onChange = ::refresh
         app.updates.onChange = { runOnUiThread(::refresh) }
-        app.updates.check()
-        hotspot.start()
-        ticker.run()
+        // no search and no open door during a ride
+        if (app.ride == Ride.IDLE) {
+            app.updates.check()
+            hotspot.start()
+            app.handler.postDelayed(closeDoor, HOTSPOT_MS)
+        }
+        app.pageOpen = true
+        refresh()
     }
 
     override fun onPause() {
         super.onPause()
         app.onChange = null
         app.updates.onChange = null
-        app.handler.removeCallbacks(ticker)
+        app.pageOpen = false
+        app.handler.removeCallbacks(closeDoor)
         hotspot.stop()
     }
 
-    private fun refresh() = followers.forEach { it() }
+    /** The page is drawn again only when something changed. */
+    private fun refresh() {
+        if (app.ride != Ride.IDLE) hotspot.stop()
+        followers.forEach { it() }
+    }
 
     private fun build() {
         page.addView(text("CarbStock · Testversion", 22f, bold = true))
@@ -90,7 +100,7 @@ class MainActivity : Activity() {
                 say["ask"] = "Wechsle jetzt zur Fahrtseite und warte."
             }
             live(this) { say["ask"] ?: "" }
-            toggle("In der Fahrt jede Minute von selbst fragen", app.prefs.askByItself) { app.prefs.askByItself = it }
+            toggle("In der Fahrt jede Minute von selbst fragen", app.prefs.askByItself) { app.askByItself(it) }
             toggle("Dabei nicht im Stand und kurz vor dem Abbiegen", app.prefs.holdBack) { app.prefs.holdBack = it }
             val allow = button("Über anderen Apps erlauben") {
                 runCatching { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
@@ -112,15 +122,18 @@ class MainActivity : Activity() {
             help("Während einer Testfahrt: Knopf drücken, zur Karte wechseln. Nach 20 Sekunden soll oben ein Hinweis erscheinen.")
             button("Hinweis in 20 Sekunden") {
                 say["alert"] = "Vorgemerkt. Wechsle zur Karte."
-                app.handler.postDelayed({
-                    app.log(if (app.alert("CarbStock Test", "Siehst du das auf der Karte?")) "Hinweis gesendet" else "Hinweis: keine Verbindung zum Karoo")
-                }, DELAY_MS)
+                app.alertLater(DELAY_MS)
+            }
+            help("Danach dasselbe mit dunklem Bildschirm: Knopf drücken und warten. Kommt der Hinweis nach 2 Minuten?")
+            button("Hinweis in 2 Minuten (Bildschirm dunkel)") {
+                say["alert"] = "Vorgemerkt. Lass den Bildschirm dunkel werden."
+                app.alertLater(DARK_MS)
             }
             live(this) { say["alert"] ?: "" }
         }
 
         card("4 · Punkte auf der Karte").apply {
-            help("Setzt drei Punkte 150 m um dich. Den Punkt „Riegel“ antippen: Gibt es den Knopf „Gegessen“? Danach entfernen: Sind sie weg?")
+            help("Setzt drei Punkte 150 m um dich. Den Punkt „Riegel“ antippen: Gibt es den Knopf „Gegessen“? Danach „Punkte entfernen“ und auf der Karte zusehen.")
             button("3 Punkte zeigen") { say["map"] = app.showPoints() }
             button("Punkte entfernen") { say["map"] = app.hidePoints() }
             live(this) { say["map"] ?: "" }
@@ -133,10 +146,12 @@ class MainActivity : Activity() {
         }
 
         card("6 · Werte vom Karoo").apply {
-            help("Kalorien ohne Leistungsmesser? Ändert sich „auf der Route“, wenn du sie verlässt?")
+            help("Einmal ohne Route fahren: Kommen Fahrzeit und Steigung? Dann mindestens 10 Sekunden pausieren. Mit Route: Ändert sich „Auf der Route“, wenn du sie verlässt? Und kommen Kalorien ohne Leistungsmesser?")
             live(this) {
                 fun n(v: Double?, unit: String) = v?.let { "${Math.round(it)} $unit" } ?: "kein Wert"
-                "Kalorien: ${n(app.calories, "kcal")}\nLeistung: ${n(app.power, "W")}\n" +
+                "Fahrzeit ohne Pausen (Rohwert): ${app.rideTime?.let { Math.round(it).toString() } ?: "kein Wert"}\n" +
+                    "Steigung: ${app.grade?.let { "${Math.round(it)} %" } ?: "kein Wert"}\n" +
+                    "Kalorien: ${n(app.calories, "kcal")}\nLeistung: ${n(app.power, "W")}\n" +
                     "Tempo: ${n(app.speedMps?.times(3.6), "km/h")}\nNavigation: ${app.route}\n" +
                     "Auf der Route: ${app.onRoute?.let { if (it == 0.0) "nein (0)" else "ja (${Math.round(it)})" } ?: "kein Wert"}\n" +
                     "Bis zum Abbiegen: ${n(app.turnM, "m")}"
@@ -144,14 +159,16 @@ class MainActivity : Activity() {
         }
 
         card("7 · Hotspot des iPhones").apply {
-            help("Karoo mit dem Hotspot verbinden, diese Seite offen lassen und am iPhone in Safari die Adresse öffnen.")
+            help("Karoo mit dem Hotspot verbinden, diese Seite offen lassen und am iPhone in Safari die Adresse öffnen. Die Adresse geht 5 Minuten lang und nie während einer Fahrt.")
             live(this) {
-                hotspot.addresses().joinToString("\n") { "http://$it:$PROBE_PORT" }.ifEmpty { "Kein Netz. Erst mit WLAN oder Hotspot verbinden." }
+                if (!hotspot.running) {
+                    if (app.ride != Ride.IDLE) "Während einer Fahrt ist der Zugang aus." else "Zugang geschlossen. Öffne die App neu."
+                } else hotspot.addresses().joinToString("\n") { "http://$it:$PROBE_PORT" }.ifEmpty { "Kein Netz. Erst mit WLAN oder Hotspot verbinden." }
             }
         }
 
         card("8 · Updates").apply {
-            help("Die App sucht alle 6 Stunden nach einer neuen Version. Nach dem Update müssen die Schalter und das Protokoll noch da sein.")
+            help("Beim Öffnen sucht die App nach einer neuen Version, höchstens alle 6 Stunden und nie während einer Fahrt. Nach dem Update müssen die Schalter und das Protokoll noch da sein.")
             toggle("Nach neuen Versionen suchen", app.prefs.searchUpdates) { app.prefs.searchUpdates = it }
             button("Jetzt suchen") { app.updates.check(force = true) }
             live(this) {
@@ -162,7 +179,12 @@ class MainActivity : Activity() {
 
         card("Protokoll").apply {
             live(this) { app.prefs.log.lineSequence().take(LOG_SHOWN).joinToString("\n").ifEmpty { "Noch nichts passiert." } }
-            button("Protokoll leeren") { app.prefs.log = "" }
+            val clear = button("Protokoll leeren", quiet = true) { app.clearLog() }
+            val undo = button("Leeren rückgängig machen", quiet = true) { app.restoreLog() }
+            followers += {
+                clear.visibility = if (app.prefs.log.isEmpty()) View.GONE else View.VISIBLE
+                undo.visibility = if (app.prefs.cleared.isEmpty()) View.GONE else View.VISIBLE
+            }
         }
     }
 
@@ -197,13 +219,14 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun LinearLayout.button(label: String, tap: () -> Unit): TextView {
+    private fun LinearLayout.button(label: String, quiet: Boolean = false, tap: () -> Unit): TextView {
         val view = text(label, 17f, bold = true).apply {
             gravity = Gravity.CENTER
             minHeight = dp(48)
             setPadding(dp(8), dp(6), dp(8), dp(6))
-            setTextColor(getColor(R.color.on_accent))
-            background = GradientDrawable().apply { setColor(getColor(R.color.accent)); cornerRadius = dp(8).toFloat() }
+            setTextColor(getColor(if (quiet) R.color.ink else R.color.on_accent))
+            val face = GradientDrawable().apply { setColor(getColor(if (quiet) R.color.key else R.color.accent)); cornerRadius = dp(8).toFloat() }
+            background = RippleDrawable(ColorStateList.valueOf(getColor(R.color.pressed)), face, null)
             isClickable = true
             isFocusable = true
             setOnClickListener { tap(); refresh() }

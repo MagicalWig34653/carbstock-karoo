@@ -9,11 +9,13 @@ const val PROBE_PORT = 8737
 private const val ANSWER = "CarbStock Karoo erreicht.\n"
 
 /**
- * Can the iPhone reach the Karoo over its hotspot? While the app is on screen it answers every request with one fixed
- * line; it reads nothing from the request and serves nothing else.
+ * Can the iPhone reach the Karoo over its hotspot? For a few minutes after the page was opened, and never during a
+ * ride, it answers every request with one fixed line; it reads nothing from the request and serves nothing else.
  */
 class HotspotProbe(private val onHit: (from: String) -> Unit) {
     private var server: ServerSocket? = null
+
+    val running get() = server != null
 
     fun start() {
         if (server != null) return

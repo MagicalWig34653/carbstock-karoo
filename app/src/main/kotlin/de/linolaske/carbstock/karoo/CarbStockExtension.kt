@@ -27,6 +27,7 @@ class CarbStockExtension : KarooExtension("carbstock", BuildConfig.VERSION_NAME)
 /** A field that is one big button. */
 class TestField(extension: String) : DataTypeImpl(extension, "test") {
     override fun startView(context: Context, config: ViewConfig, emitter: ViewEmitter) {
+        if (!config.preview) (context.applicationContext as App).fieldShown(emitter)
         emitter.onNext(UpdateGraphicConfig(showHeader = false))
         emitter.updateView(fieldView(context, config.preview))
     }

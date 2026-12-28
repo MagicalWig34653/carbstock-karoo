@@ -44,7 +44,8 @@ class QuestionActivity : Activity() {
         override fun run() {
             if (question.expire(SystemClock.elapsedRealtime())) { close(); return }
             draw()
-            app.handler.postDelayed(this, 200)
+            // drawn once a second, when the countdown changes
+            app.handler.postDelayed(this, 1000 - (SystemClock.elapsedRealtime() - openedAt) % 1000)
         }
     }
 
@@ -53,7 +54,7 @@ class QuestionActivity : Activity() {
         source = intent.getStringExtra("source")?.let(Source::valueOf) ?: Source.BUTTON
         setFinishOnTouchOutside(false)
         window.setGravity(Gravity.BOTTOM)
-        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
         setContentView(layout())
         window.setLayout(MATCH_PARENT, resources.displayMetrics.heightPixels / 3)
         start()
@@ -90,7 +91,8 @@ class QuestionActivity : Activity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val key = Key.of(event.keyCode)
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            val name = KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")
+            // an unknown key is a finding of its own, so it keeps the name Android gives it
+            val name = key?.corner ?: KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")
             val early = SystemClock.elapsedRealtime() - openedAt < KEY_GUARD_MS
             app.log("Taste $name" + if (early) " in der ersten Sekunde, ohne Wirkung" else if (key == null) ", unbekannt" else "")
             if (key != null) press(key, "Taste $name")
@@ -103,6 +105,13 @@ class QuestionActivity : Activity() {
         if (event.action == KeyEvent.ACTION_UP && key != null && key == held) close()
         // our four keys are swallowed, down and up, even when they have no effect yet
         return if (key != null) true else super.dispatchKeyEvent(event)
+    }
+
+    private val Key.corner get() = when (this) {
+        Key.MINUS -> "oben links"
+        Key.PLUS -> "oben rechts"
+        Key.NO -> "unten links"
+        Key.YES -> "unten rechts"
     }
 
     private fun close() {
@@ -160,7 +169,10 @@ class QuestionActivity : Activity() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
             setTextColor(getColor(if (filled) R.color.on_accent else R.color.ink))
-            setBackgroundColor(getColor(if (filled) R.color.accent else R.color.key))
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(getColor(R.color.pressed)),
+                android.graphics.drawable.ColorDrawable(getColor(if (filled) R.color.accent else R.color.key)), null,
+            )
             setOnClickListener { press(k, "Tippen"); if (question.answer != null) close() }
         }
         val minus = key("−", Key.MINUS, false).apply { contentDescription = "Ein Schluck weniger" }
