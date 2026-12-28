@@ -1,0 +1,33 @@
+name: Published update check
+# Started by hand after a release: installs the release before from GitHub, lets it find the newest one and updates to it.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the two newest releases
+        run: |
+          read -r new old <<<"$(gh release list --limit 2 --json tagName --jq '.[].tagName' | tr '\n' ' ')"
+          gh release download "$old" --dir build/old
+          gh release download "$new" --dir build/new
+          (cd build/old && sha256sum -c SHA256SUMS) && (cd build/new && sha256sum -c SHA256SUMS)
+      - name: Create the emulator
+        run: sudo chmod 666 /dev/kvm && mkdir -p "$ANDROID_AVD_HOME" && tools/avd.sh
+      - name: Update as a rider would get it
+        run: SKIP_BUILD=1 THEN="tools/published-update.sh build/old/carbstock.apk build/new/carbstock.apk" tools/e2e.sh none
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: update-check
+          path: build/e2e
+          retention-days: 7
