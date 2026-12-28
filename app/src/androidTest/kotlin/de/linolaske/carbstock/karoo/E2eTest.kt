@@ -249,6 +249,12 @@ class E2eTest {
         assertTrue("Fahrt: pausiert" !in log())
         tap("Leeren rückgängig machen")
         waitFor { "Fahrt: pausiert" in log() }
+        onMain {
+            var at = find0("Protokoll") as View
+            while (at !is android.widget.ScrollView) at = at.parent as View
+            at.fullScroll(View.FOCUS_DOWN)
+        }
+        SystemClock.sleep(600)
         shot("page-log")
     }
 
@@ -297,6 +303,8 @@ class E2eTest {
         if (view is ViewGroup) for (i in 0 until view.childCount) findIn(view.getChildAt(i), text)?.let { return it }
         return null
     }
+
+    private fun find0(text: String) = findIn(resumed()!!.window.decorView, text)!!
 
     private fun find(text: String): TextView? {
         var found: TextView? = null
