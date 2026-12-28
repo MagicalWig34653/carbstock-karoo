@@ -58,7 +58,7 @@ class E2eTest {
     @Test fun keysAnswerTheQuestionButNotInTheFirstSecond() {
         open()
         tap("Frage jetzt zeigen")
-        waitFor { find("2 Schlucke") != null }
+        waitForQuestion()
         key(KeyEvent.KEYCODE_NAVIGATE_IN) // "Ja", too early
         assertTrue(find("2 Schlucke") != null)
         SystemClock.sleep(1100)
@@ -78,7 +78,7 @@ class E2eTest {
     @Test fun backKeyMeansNoAndDoesNotLeaveThePage() {
         open()
         tap("Frage jetzt zeigen")
-        waitFor { find("2 Schlucke") != null }
+        waitForQuestion()
         key(KeyEvent.KEYCODE_BACK)
         assertTrue(find("2 Schlucke") != null)
         SystemClock.sleep(1100)
@@ -96,7 +96,7 @@ class E2eTest {
 
     @Test fun anAutoPauseDuringTheQuestionIsNotBlamedOnTheKeys() {
         onMain { app.rideState(Ride.RECORDING); app.ask(Source.BUTTON) }
-        waitFor { find("2 Schlucke") != null }
+        waitForQuestion()
         onMain { app.rideState(Ride.PAUSED_AUTO) }
         SystemClock.sleep(1100)
         key(KeyEvent.KEYCODE_NAVIGATE_IN)
@@ -212,6 +212,13 @@ class E2eTest {
             (card.parent.parent as android.widget.ScrollView).scrollTo(0, card.top)
         }
         SystemClock.sleep(600)
+    }
+
+    /** Keys only reach the question once its window has the focus, which takes a moment on a slow machine. */
+    private fun waitForQuestion() = waitFor {
+        var focused = false
+        onMain { focused = resumed().let { it is QuestionActivity && it.hasWindowFocus() } }
+        focused
     }
 
     private fun key(code: Int) {
