@@ -12,7 +12,7 @@ ui() { $ADB exec-out uiautomator dump /dev/tty 2>/dev/null; }
 see() { for _ in $(seq 1 15); do ui | grep -qF "$1" && return 0; sleep 1; done; fail "“$1” not on the screen"; }
 # the element whose text begins with $1, scrolling down the page until it is there
 node() {
-  for _ in $(seq 1 14); do
+  for _ in $(seq 1 40); do
     n=$(ui | tr '>' '\n' | grep -F "text=\"$1" | head -1)
     [ -n "$n" ] && { echo "$n"; return 0; }
     $ADB shell input swipe 240 620 240 380 400; sleep 1
