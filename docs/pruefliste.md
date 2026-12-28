@@ -1,5 +1,9 @@
 # Prüfliste am Karoo
 
+**Zuerst Version 0.1 installieren, nicht die neueste**, damit sich danach das Update prüfen lässt (Zeile 8):
+<https://github.com/MagicalWig34653/carbstock-karoo/releases/download/v0.1/carbstock.apk>
+Den Link am iPhone mit der Hammerhead Companion App teilen und am Karoo bestätigen.
+
 Keine echte Fahrt nötig. „Testfahrt“ heißt: zu Hause eine Fahrt starten und danach verwerfen.
 Oben in der App steht die Version der Karoo-Software, bitte einmal mit melden. Alles, was passiert, schreibt die App unten ins
 **Protokoll**; ein Foto davon reicht als Rückmeldung.
@@ -16,6 +20,6 @@ Oben in der App steht die Version der Karoo-Software, bitte einmal mit melden. A
 | 5 | Testfahrt beenden und auf der Seite danach in die Beschreibung einfügen | Der Text „Gegessen und getrunken: …“ lässt sich einfügen. | |
 | 6 | Testfahrt ohne Leistungsmesser, eine Route laden und verlassen (draußen, wenn es sich ergibt) | „Kalorien“ und „Auf der Route“ zeigen Werte; „Auf der Route“ ändert sich beim Verlassen. | |
 | 7 | Karoo mit dem Hotspot des iPhones verbinden, App offen lassen, am iPhone die angezeigte Adresse in Safari öffnen | Am iPhone steht „CarbStock Karoo erreicht.“ | |
-| 8 | Version 0.1 installieren; der Karoo bietet 0.2 an, annehmen | Das Update läuft durch, Schalter und Protokoll sind noch da. | |
+| 8 | Nach den Proben: Der Karoo bietet bei den Erweiterungen 0.2 an (die App nennt es oben), annehmen | Das Update läuft durch, Schalter und Protokoll sind noch da. | |
 
 Nicht in dieser App: Wetter über WeatherKit, das prüft die iPhone-App.
