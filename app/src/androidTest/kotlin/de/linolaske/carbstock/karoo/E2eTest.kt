@@ -42,6 +42,7 @@ class E2eTest {
             resumed()?.finish()
             app.rideState(Ride.IDLE)
             app.speedMps = null
+            app.location = null
             app.prefs.askByItself = false
             app.prefs.holdBack = true
             app.prefs.log = ""
