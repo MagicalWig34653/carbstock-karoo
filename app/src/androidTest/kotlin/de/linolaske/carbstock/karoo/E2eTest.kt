@@ -94,6 +94,16 @@ class E2eTest {
         waitFor { "ACHTUNG" in log() }
     }
 
+    @Test fun anAutoPauseDuringTheQuestionIsNotBlamedOnTheKeys() {
+        onMain { app.rideState(Ride.RECORDING); app.ask(Source.BUTTON) }
+        waitFor { find("2 Schlucke") != null }
+        onMain { app.rideState(Ride.PAUSED_AUTO) }
+        SystemClock.sleep(1100)
+        key(KeyEvent.KEYCODE_NAVIGATE_IN)
+        waitFor { "Während der Frage: keine Pause, keine Runde" in log() }
+        assertTrue("Auto-Pause" in log())
+    }
+
     @Test fun byItselfOnlyWhenWantedAndNotWhileStanding() {
         onMain { app.rideState(Ride.RECORDING); app.speedMps = 7.0; app.automaticQuestion() }
         assertTrue("Trinkfrage offen" !in log())

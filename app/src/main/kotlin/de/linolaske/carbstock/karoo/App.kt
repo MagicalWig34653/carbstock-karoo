@@ -37,7 +37,7 @@ private const val LOG_LINES = 200
 private const val ASK_EVERY_MS = 60_000L
 private const val OPEN_WITHIN_MS = 3_000L
 
-enum class Ride { IDLE, RECORDING, PAUSED }
+enum class Ride { IDLE, RECORDING, PAUSED, PAUSED_AUTO }
 
 /** Where a question came from. */
 enum class Source { BUTTON, DELAYED, AUTOMATIC, FIELD }
@@ -121,7 +121,7 @@ class App : Application() {
             rideState(when (state) {
                 is RideState.Idle -> Ride.IDLE
                 is RideState.Recording -> Ride.RECORDING
-                is RideState.Paused -> Ride.PAUSED
+                is RideState.Paused -> if (state.auto) Ride.PAUSED_AUTO else Ride.PAUSED
             })
         }
         karoo.addConsumer { lap: Lap -> lap(lap.number, lap.trigger) }
@@ -160,8 +160,9 @@ class App : Application() {
         if (now == ride) return
         val before = ride
         ride = now
+        // the auto pause of a standing bike is not caused by a key
         if (now == Ride.PAUSED) disturbances++
-        log("Fahrt: " + when (now) { Ride.IDLE -> "beendet"; Ride.RECORDING -> "läuft"; Ride.PAUSED -> "pausiert" })
+        log("Fahrt: " + when (now) { Ride.IDLE -> "beendet"; Ride.RECORDING -> "läuft"; Ride.PAUSED -> "pausiert"; Ride.PAUSED_AUTO -> "pausiert (Auto-Pause)" })
         // the text has to be there before the page after the end of the ride comes up, so it is renewed at every pause
         if (now != Ride.RECORDING && before != Ride.IDLE) copyText()
         handler.removeCallbacks(everyMinute)
