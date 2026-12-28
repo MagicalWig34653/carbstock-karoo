@@ -1,1 +1,1 @@
-Erste Testversion: Proben für Trinkfrage, Feld, Hinweise, Karte, Zwischenablage, Werte, Hotspot und Updates.
+Update-Probe: Diese Version ist inhaltlich wie 0.1. Kommt sie an und sind Schalter und Protokoll noch da, klappen die Updates.
