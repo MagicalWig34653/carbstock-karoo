@@ -13,6 +13,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import io.hammerhead.karooext.internal.Emitter
+import io.hammerhead.karooext.models.DataType
+import io.hammerhead.karooext.models.HideSymbols
+import io.hammerhead.karooext.models.MapEffect
+import io.hammerhead.karooext.models.ShowSymbols
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,7 +75,7 @@ class E2eTest {
         key(KeyEvent.KEYCODE_NAVIGATE_PREVIOUS)
         waitFor { find("1 Schluck") != null }
         key(KeyEvent.KEYCODE_NAVIGATE_IN)
-        waitFor { "Trinkfrage: Ja, 1 Schluck (Taste NAVIGATE_IN)" in log() }
+        waitFor { "Trinkfrage: Ja, 1 Schluck (Taste unten rechts)" in log() }
         assertTrue("in der ersten Sekunde, ohne Wirkung" in log())
         waitFor { "lief keine Fahrt" in log() }
     }
@@ -85,7 +90,7 @@ class E2eTest {
         SystemClock.sleep(400)
         onMain { assertTrue(resumed() is QuestionActivity, "closed before the key was released") }
         instrumentation.sendKeySync(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_NAVIGATE_IN))
-        waitFor { "Trinkfrage: Ja, 2 Schlucke (Taste NAVIGATE_IN)" in log() }
+        waitFor { "Trinkfrage: Ja, 2 Schlucke (Taste unten rechts)" in log() }
         waitFor { find("CarbStock · Testversion") != null }
     }
 
@@ -97,7 +102,7 @@ class E2eTest {
         assertTrue(find("2 Schlucke") != null)
         SystemClock.sleep(1100)
         key(KeyEvent.KEYCODE_BACK)
-        waitFor { "Trinkfrage: Nein (Taste BACK)" in log() }
+        waitFor { "Trinkfrage: Nein (Taste unten links)" in log() }
     }
 
     @Test fun withoutAnswerTheQuestionClosesAndAPauseDuringItIsReported() {
@@ -180,7 +185,99 @@ class E2eTest {
         onMain { app.updates.source = "" }
     }
 
+    @Test fun dataIsOnlyRequestedDuringARideOrWhileThePageIsOpen() {
+        SystemClock.sleep(500)
+        assertEquals(0, app.listening, "without ride and page")
+        onMain { app.rideState(Ride.RECORDING) }
+        assertTrue(app.listening > 0)
+        onMain { app.rideState(Ride.IDLE) }
+        assertEquals(0, app.listening, "after the ride")
+        open()
+        assertTrue(app.listening > 0)
+        onMain { resumed()!!.finish() }
+        waitFor { app.listening == 0 }
+    }
+
+    @Test fun theMinuteTimerOnlyRunsWhenTheQuestionMayOpenByItself() {
+        onMain { app.rideState(Ride.RECORDING) }
+        assertTrue(!app.timerRunning)
+        onMain { app.askByItself(true) }
+        assertTrue(app.timerRunning)
+        onMain { app.askByItself(false) }
+        assertTrue(!app.timerRunning)
+    }
+
+    @Test fun rideTimeAndGradeAreReportedWithoutARouteAndThroughAPause() {
+        onMain {
+            app.rideState(Ride.RECORDING)
+            app.onStream(DataType.Type.ELAPSED_TIME, mapOf(DataType.Field.ELAPSED_TIME to 125_000.0))
+            app.onStream(DataType.Type.ELEVATION_GRADE, mapOf(DataType.Field.ELEVATION_GRADE to 1.5))
+        }
+        assertTrue("Ohne geladene Route: Fahrzeit kommt an" in log())
+        assertTrue("Ohne geladene Route: Steigung kommt an" in log())
+        onMain { app.rideState(Ride.PAUSED) }
+        SystemClock.sleep(8_500)
+        onMain { app.rideState(Ride.RECORDING) }
+        assertTrue("Fahrzeit stand in der Pause still" in log(), log())
+        onMain { app.rideState(Ride.IDLE) }
+        assertTrue("Datenströme in" in log())
+        assertTrue("Fahrzeit 1" in log())
+    }
+
+    @Test fun pointsAreRemovedWhileTheMapIsWatched() {
+        val sent = mutableListOf<MapEffect>()
+        onMain {
+            app.location = 50.0 to 8.0
+            app.map = null
+            app.showPoints()
+            assertTrue("Öffne die Karte" in app.hidePoints())
+            app.map = recorder(sent)
+        }
+        assertTrue(sent.single() is ShowSymbols, "first they have to be seen")
+        waitFor(15_000) { sent.lastOrNull() is HideSymbols }
+        assertTrue("Entfernen gesendet" in log())
+        onMain { app.map = null }
+    }
+
+    @Test fun theLogSpeaksGermanAndAClearedLogComesBack() {
+        onMain { app.rideState(Ride.RECORDING); app.rideState(Ride.PAUSED) }
+        assertTrue("Zwischenablage (Fahrt: pausiert)" in log(), log())
+        open()
+        scrollTo("Protokoll")
+        tap("Protokoll leeren")
+        assertTrue("Fahrt: pausiert" !in log())
+        tap("Leeren rückgängig machen")
+        waitFor { "Fahrt: pausiert" in log() }
+        shot("page-log")
+    }
+
+    @Test fun aHiddenFieldAndALateHintAreWrittenDown() {
+        val field = recorder(mutableListOf<Any>())
+        onMain { app.fieldShown(field) }
+        assertTrue("Feld angemeldet" in log())
+        onMain { field.cancel() }
+        assertTrue("Feld abgemeldet" in log())
+        onMain { app.alertLater(1_000) }
+        waitFor { "nach 1 s statt 1 s" in log() }
+    }
+
+    @Test fun duringARideThePhoneCannotReachTheKaroo() {
+        onMain { app.rideState(Ride.RECORDING) }
+        open()
+        SystemClock.sleep(500)
+        assertTrue(runCatching { URL("http://127.0.0.1:$PROBE_PORT/").readText() }.isFailure)
+    }
+
     // --- helpers
+
+    private fun <T : Any> recorder(into: MutableList<T>) = object : Emitter<T> {
+        private var cancelled: () -> Unit = {}
+        override fun onNext(t: T) { into.add(t) }
+        override fun onError(t: Throwable) {}
+        override fun onComplete() {}
+        override fun setCancellable(cancellable: () -> Unit) { cancelled = cancellable }
+        override fun cancel() = cancelled()
+    }
 
     private fun log() = app.prefs.log
 

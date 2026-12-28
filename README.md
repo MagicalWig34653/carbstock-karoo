@@ -15,6 +15,7 @@ Karoo, den Hotspot des iPhones und die Updates. Was zu probieren ist, steht in [
 ## Installieren
 
 1. `carbstock.apk` aus dem [neuesten Release](https://github.com/MagicalWig34653/carbstock-karoo/releases/latest) laden.
+   Wer die Prüfliste durchgeht, nimmt stattdessen die dort genannte Version, damit sich das Update prüfen lässt.
 2. Am iPhone den Link zur APK mit der Hammerhead Companion App teilen und am Karoo bestätigen, oder per USB:
    `adb install carbstock.apk`.
 3. App „CarbStock“ öffnen.
@@ -25,8 +26,8 @@ die App nennt sie oben auf ihrer Seite.
 ## Was die App darf und was sie sendet
 
 - Ins Internet geht sie nur für die Frage nach einer neuen Version bei GitHub (abschaltbar), ohne Angaben über dich.
-- Solange ihre Seite offen ist, beantwortet sie im lokalen Netz auf Port 8737 jeden Aufruf mit einer festen Zeile
-  („CarbStock Karoo erreicht.“). Das ist die Probe für den Hotspot.
+- 5 Minuten lang, nachdem man ihre Seite geöffnet hat, und nie während einer Fahrt, beantwortet sie im lokalen Netz auf
+  Port 8737 jeden Aufruf mit einer festen Zeile („CarbStock Karoo erreicht.“). Das ist die Probe für den Hotspot.
 - „Über anderen Apps“ braucht sie nur, falls die Trinkfrage sonst nicht von selbst aufgehen darf; man erlaubt es von Hand.
 - Das Protokoll der Proben bleibt auf dem Karoo. Fahrten, Standort und Leistungswerte speichert die App nicht.
 

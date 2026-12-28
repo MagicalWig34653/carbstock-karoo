@@ -8,4 +8,5 @@
     <color name="on_accent">#1A0C00</color>
     <color name="key">#34322B</color>
     <bool name="light_bars">false</bool>
+    <color name="pressed">#55FFFFFF</color>
 </resources>

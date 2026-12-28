@@ -1,1 +1,1 @@
-Update-Probe: Diese Version ist inhaltlich wie 0.1. Kommt sie an und sind Schalter und Protokoll noch da, klappen die Updates.
+Neue Proben: Fahrzeit und Steigung, Hinweis bei dunklem Bildschirm. Stromsparen: ohne Fahrt wird nichts abgefragt. Protokoll auf Deutsch, Leeren lässt sich rückgängig machen.
