@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -33,10 +34,8 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.cos
 
-const val PASTE_TEXT = "Gegessen und getrunken: 310 von 320 g Carbs, 78 g je Stunde, 1.900 mg Natrium (CarbStock Test)"
 const val POI_ACTION = "de.linolaske.carbstock.karoo.POI"
 private const val LOG_LINES = 200
-private const val ASK_EVERY_MS = 60_000L
 private const val OPEN_WITHIN_MS = 3_000L
 /** The ride time is read this long after a pause began, when the last tick has surely arrived. */
 private const val PAUSE_SETTLED_MS = 3_000L
@@ -54,8 +53,25 @@ private val STREAMS = linkedMapOf(
     DataType.Type.ELEVATION_GRADE to "Steigung",
 )
 
-enum class Ride(val label: String) {
+enum class RideStatus(val label: String) {
     IDLE("beendet"), RECORDING("läuft"), PAUSED("pausiert"), PAUSED_AUTO("pausiert (Auto-Pause)")
+}
+
+/** What the probes on the device have to show; [onDevice] = already seen on a Karoo on 28.12.2026. */
+enum class Probe(val label: String, val onDevice: Boolean = false) {
+    ASKS_BY_ITSELF("Frage geht in der Fahrt von selbst auf", true),
+    FIELD_TAP("Antippen eines Feldes", true),
+    NO_PAUSE_OR_LAP("Antwort ohne Pause und Runde", true),
+    HINT("Hinweis nach 20 Sekunden", true),
+    TEXT("Text liegt nach der Fahrt bereit", true),
+    FIELD_REMOVED("Felder melden sich in der Fahrt ab und an", true),
+    KEY_ANSWER("Antwort per Taste in der Fahrt"),
+    DARK_HINT("Hinweis nach 2 Minuten bei dunklem Bildschirm"),
+    RIDE_TIME_STANDS("Fahrzeit steht in der Pause still"),
+    POINTS_REMOVED("Kartenpunkte verschwinden wieder"),
+    ROUTE_VALUES("Kalorien, Leistung und Route"),
+    HOTSPOT("Verbindung über den Hotspot des iPhones"),
+    UPDATE("Update kommt an"),
 }
 
 /** Where a question came from. */
@@ -63,9 +79,9 @@ enum class Source { BUTTON, DELAYED, AUTOMATIC, FIELD }
 
 class Prefs(context: Context) {
     private val p = context.getSharedPreferences("carbstock", Context.MODE_PRIVATE)
-    /** The drink question opens by itself during a ride. Off until somebody wants to try it: a test app must not surprise. */
+    /** The question opens by itself when something is due, if Android allows it (setup step). */
     var askByItself: Boolean
-        get() = p.getBoolean("ask", false)
+        get() = p.getBoolean("ask", true)
         set(v) { p.edit().putBoolean("ask", v).apply() }
     var holdBack: Boolean
         get() = p.getBoolean("holdBack", true)
@@ -82,6 +98,22 @@ class Prefs(context: Context) {
     var cleared: String
         get() = p.getString("cleared", "")!!
         set(v) { p.edit().putString("cleared", v).apply() }
+    var rideOpen: Boolean
+        get() = p.getBoolean("rideOpen", false)
+        set(v) { p.edit().putBoolean("rideOpen", v).apply() }
+    var rideMinute: Int
+        get() = p.getInt("rideMinute", 0)
+        set(v) { p.edit().putInt("rideMinute", v).apply() }
+    /** The text for the description of the last ride. */
+    var rideText: String
+        get() = p.getString("rideText", "")!!
+        set(v) { p.edit().putString("rideText", v).apply() }
+    var proven: Set<String>
+        get() = p.getStringSet("proven", emptySet())!!
+        set(v) { p.edit().putStringSet("proven", v).apply() }
+    var installedVersion: Int
+        get() = p.getInt("installedVersion", 0)
+        set(v) { p.edit().putInt("installedVersion", v).apply() }
     /** What the probes found out, newest first, one line each. */
     var log: String
         get() = p.getString("log", "")!!
@@ -99,7 +131,9 @@ class App : Application() {
     val handler = Handler(Looper.getMainLooper())
     var onChange: (() -> Unit)? = null
 
-    var ride = Ride.IDLE
+    lateinit var fuel: Fuel
+        private set
+    var ride = RideStatus.IDLE
         private set
     var speedMps: Double? = null
     var turnM: Double? = null
@@ -137,8 +171,9 @@ class App : Application() {
     var questionOpen = false
     private var askedAt = 0L
 
-    /** Subscriptions that only exist while they are needed: during a ride or while the page is open. */
-    private val consumers = mutableListOf<String>()
+    /** Subscriptions that only exist while they are needed, by what they are for. */
+    private val consumers = linkedMapOf<String, String>()
+    val subscriptions: Set<String> get() = consumers.keys.toSet()
     val listening get() = consumers.size
     var pageOpen = false
         set(v) { field = v; listen() }
@@ -153,55 +188,70 @@ class App : Application() {
     private var toRemove = emptyList<String>()
     private val removeSeenPoints = Runnable { map?.let { remove(it) } }
 
-    private val everyMinute = object : Runnable {
-        override fun run() {
-            automaticQuestion()
-            handler.postDelayed(this, ASK_EVERY_MS)
-        }
-    }
-
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
         updates = Updates(this)
+        fuel = Fuel(this)
+        fuel.restore()
+        val version = BuildConfig.VERSION_CODE
+        if (prefs.installedVersion in 1 until version) prove(Probe.UPDATE)
+        prefs.installedVersion = version
         karoo = KarooSystemService(this)
         karoo.connect { connected -> log("Karoo verbunden: ${if (connected) "ja" else "nein"}") }
         karoo.addConsumer { state: RideState ->
             rideState(when (state) {
-                is RideState.Idle -> Ride.IDLE
-                is RideState.Recording -> Ride.RECORDING
-                is RideState.Paused -> if (state.auto) Ride.PAUSED_AUTO else Ride.PAUSED
+                is RideState.Idle -> RideStatus.IDLE
+                is RideState.Recording -> RideStatus.RECORDING
+                is RideState.Paused -> if (state.auto) RideStatus.PAUSED_AUTO else RideStatus.PAUSED
             })
         }
     }
 
-    /** Ride time, navigation and the data streams cost power, so nothing runs without a ride or an open page. */
-    private fun listen() {
-        val needed = pageOpen || ride != Ride.IDLE
-        if (needed == consumers.isNotEmpty()) return
-        if (!needed) {
-            consumers.forEach(karoo::removeConsumer)
-            consumers.clear()
-            return
+    /**
+     * Data streams cost power (konzept-karoo.md 7.1): during a ride only what the plan needs, the probe values only
+     * while the page is open, nothing otherwise.
+     */
+    fun listen() {
+        val wanted = linkedSetOf<String>()
+        if (pageOpen) wanted += listOf("lap", "location", "navigation") + STREAMS.keys
+        val plan = fuel.plan
+        if (ride != RideStatus.IDLE && plan != null) {
+            wanted += listOf("lap", DataType.Type.ELAPSED_TIME)
+            if (prefs.askByItself && prefs.holdBack) wanted += listOf(DataType.Type.SPEED, DataType.Type.DISTANCE_TO_NEXT_TURN)
+            if (plan.builtWithRoute) wanted += listOf("navigation", DataType.Type.DISTANCE_TO_DESTINATION)
         }
-        consumers += karoo.addConsumer { lap: Lap -> lap(lap.number, lap.trigger) }
-        consumers += karoo.addConsumer { at: OnLocationChanged -> location = at.lat to at.lng; changed() }
-        consumers += karoo.addConsumer { nav: OnNavigationState ->
-            val now = when (val s = nav.state) {
-                is OnNavigationState.NavigationState.NavigatingRoute -> "Route, ${(s.routeDistance / 100).toInt() / 10.0} km"
-                is OnNavigationState.NavigationState.NavigatingToDestination -> "Ziel"
-                else -> "keine"
+        (consumers.keys - wanted).toList().forEach { karoo.removeConsumer(consumers.remove(it)!!) }
+        for (name in wanted - consumers.keys) consumers[name] = subscribe(name)
+    }
+
+    private fun subscribe(name: String): String = when (name) {
+        "lap" -> karoo.addConsumer { lap: Lap -> lap(lap.number, lap.trigger) }
+        "location" -> karoo.addConsumer { at: OnLocationChanged -> location = at.lat to at.lng; changed() }
+        "navigation" -> karoo.addConsumer { nav: OnNavigationState ->
+            when (val s = nav.state) {
+                is OnNavigationState.NavigationState.NavigatingRoute -> navigation(s.routeDistance, s.reversed)
+                is OnNavigationState.NavigationState.NavigatingToDestination -> navigation(null, false, "Ziel")
+                else -> navigation(null, false)
             }
-            if (now != route) { route = now; log("Navigation: $now") }
         }
-        for (type in STREAMS.keys) consumers += karoo.addConsumer(OnStreamState.StartStreaming(type)) { e: OnStreamState ->
-            onStream(type, (e.state as? StreamState.Streaming)?.dataPoint?.values ?: emptyMap())
+        else -> karoo.addConsumer(OnStreamState.StartStreaming(name)) { e: OnStreamState ->
+            onStream(name, (e.state as? StreamState.Streaming)?.dataPoint?.values ?: emptyMap())
+        }
+    }
+
+    fun navigation(routeMeters: Double?, reversed: Boolean, otherwise: String = "keine") {
+        fuel.navigation(routeMeters, reversed)
+        val now = routeMeters?.let { "Route, ${(it / 100).toInt() / 10.0} km" } ?: otherwise
+        if (now != route) {
+            route = now
+            log("Navigation: $now")
         }
     }
 
     /** One update of a data stream; an empty map means the Karoo has no value. */
     fun onStream(type: String, values: Map<String, Double>) {
-        if (ride != Ride.IDLE && values.isNotEmpty()) received.merge(type, 1, Int::plus)
+        if (ride != RideStatus.IDLE && values.isNotEmpty()) received.merge(type, 1, Int::plus)
         when (type) {
             DataType.Type.SPEED -> speedMps = values[DataType.Field.SPEED]
             DataType.Type.POWER -> power = values[DataType.Field.POWER]
@@ -209,75 +259,81 @@ class App : Application() {
                 val v = values[DataType.Field.CALORIES]
                 if (calories == null && v != null) log("Kalorien vom Karoo: ja, Leistung ${if (power == null) "ohne" else "mit"} Messer")
                 calories = v
+                if (v != null) prove(Probe.ROUTE_VALUES)
             }
             DataType.Type.DISTANCE_TO_NEXT_TURN -> turnM = values[DataType.Field.DISTANCE_TO_NEXT_TURN]
             DataType.Type.DISTANCE_TO_DESTINATION -> {
                 val v = values[DataType.Field.ON_ROUTE]
                 if (v != onRoute) log("Auf der Route: " + when (v) { null -> "kein Wert"; 0.0 -> "nein"; else -> "ja" })
                 onRoute = v
+                fuel.position(values[DataType.Field.DISTANCE_TO_DESTINATION], v)
             }
             DataType.Type.ELAPSED_TIME -> {
                 rideTime = values[DataType.Field.ELAPSED_TIME]
-                rideTime?.let { withoutRoute("Fahrzeit", "Rohwert ${number(it)}") }
+                rideTime?.let {
+                    withoutRoute("Fahrzeit", "Rohwert ${number(it)}")
+                    // milliseconds of riding time without pauses
+                    fuel.minute((it / 60_000).toInt())
+                }
             }
             DataType.Type.ELEVATION_GRADE -> {
                 grade = values[DataType.Field.ELEVATION_GRADE]
                 grade?.let { withoutRoute("Steigung", "${number(it)} %") }
             }
         }
-        changed()
+        if (pageOpen) changed()
     }
 
     private fun withoutRoute(what: String, value: String) {
-        if (ride != Ride.IDLE && route == "keine" && seenWithoutRoute.add(what))
+        if (ride != RideStatus.IDLE && route == "keine" && seenWithoutRoute.add(what))
             log("Ohne geladene Route: $what kommt an ($value)")
     }
 
-    fun rideState(now: Ride) {
+    fun rideState(now: RideStatus) {
+        // the ride ended while the app was not running
+        if (now == RideStatus.IDLE && ride == RideStatus.IDLE && prefs.rideOpen) fuel.rideEnded()
         if (now == ride) return
         val before = ride
         ride = now
-        listen()
-        if (before == Ride.IDLE) {
+        if (before == RideStatus.IDLE) {
             rideStartedAt = SystemClock.elapsedRealtime()
             received.clear()
             seenWithoutRoute.clear()
+            fuel.rideStarted()
         }
+        listen()
         pauseProbe(before, now)
-        if (now == Ride.IDLE) summarize()
+        if (now == RideStatus.IDLE) {
+            summarize()
+            fuel.rideEnded()
+        } else fuel.calculate()
         // the auto pause of a standing bike is not caused by a key
-        if (now == Ride.PAUSED) disturbances++
+        if (now == RideStatus.PAUSED) disturbances++
         log("Fahrt: ${now.label}")
         // the text has to be there before the page after the end of the ride comes up, so it is renewed at every pause
-        if (now != Ride.RECORDING && before != Ride.IDLE) copyText()
-        schedule()
+        if (now != RideStatus.RECORDING && before != RideStatus.IDLE) copyText()
         changed()
     }
 
-    private fun schedule() {
-        handler.removeCallbacks(everyMinute)
-        if (ride == Ride.RECORDING && prefs.askByItself) handler.postDelayed(everyMinute, ASK_EVERY_MS)
-    }
-
-    val timerRunning get() = handler.hasCallbacks(everyMinute)
-
     fun askByItself(on: Boolean) {
         prefs.askByItself = on
-        schedule()
+        listen()
     }
 
-    private fun pauseProbe(before: Ride, now: Ride) {
-        val paused = now == Ride.PAUSED || now == Ride.PAUSED_AUTO
-        if (paused && before == Ride.RECORDING) {
+    private fun pauseProbe(before: RideStatus, now: RideStatus) {
+        val paused = now == RideStatus.PAUSED || now == RideStatus.PAUSED_AUTO
+        if (paused && before == RideStatus.RECORDING) {
             pausedAt = SystemClock.elapsedRealtime()
             timeInPause = null
             handler.postDelayed(readInPause, PAUSE_SETTLED_MS)
         }
         if (paused) return
         handler.removeCallbacks(readInPause)
-        if (now != Ride.RECORDING || before == Ride.IDLE) return
-        val auto = if (before == Ride.PAUSED_AUTO) "Auto-Pause" else "Pause"
-        log(when (checkPause(timeInPause, rideTime, SystemClock.elapsedRealtime() - pausedAt)) {
+        if (now != RideStatus.RECORDING || before == RideStatus.IDLE) return
+        val auto = if (before == RideStatus.PAUSED_AUTO) "Auto-Pause" else "Pause"
+        val check = checkPause(timeInPause, rideTime, SystemClock.elapsedRealtime() - pausedAt)
+        if (check == PauseCheck.STOOD_STILL) prove(Probe.RIDE_TIME_STANDS)
+        log(when (check) {
             PauseCheck.STOOD_STILL -> "Fahrzeit stand in der Pause still ($auto)"
             PauseCheck.RAN_ON -> "Fahrzeit lief in der Pause weiter ($auto): ${number(timeInPause!!)} → ${number(rideTime!!)}"
             PauseCheck.TOO_SHORT -> "Fahrzeit nicht geprüft: Pause mindestens 10 Sekunden lang"
@@ -294,9 +350,8 @@ class App : Application() {
     private fun number(v: Double) = if (v == Math.rint(v)) v.toLong().toString() else String.format(Locale.GERMANY, "%.1f", v)
 
     /** The Karoo shows a field only on visible pages, or keeps it registered: the log tells which. */
-    fun fieldShown(emitter: Emitter<*>) {
-        log("Feld angemeldet")
-        emitter.setCancellable { log("Feld abgemeldet") }
+    fun fieldRemoved() {
+        log("Feld abgemeldet")
     }
 
     /** Does a hint arrive on time with a dark screen? Nothing keeps the Karoo awake for it. */
@@ -306,6 +361,7 @@ class App : Application() {
             val after = Math.round((SystemClock.elapsedRealtime() - from) / 1000.0)
             val sent = alert("CarbStock Test", "Siehst du diesen Hinweis?")
             log((if (sent) "Hinweis gesendet" else "Hinweis: keine Verbindung zum Karoo") + " (nach $after s statt ${ms / 1000} s)")
+            if (sent && ms >= 60_000 && !getSystemService(PowerManager::class.java).isInteractive) prove(Probe.DARK_HINT)
         }, ms)
     }
 
@@ -314,28 +370,19 @@ class App : Application() {
         log("Runde $number ($trigger)")
     }
 
-    fun automaticQuestion() {
-        if (!prefs.askByItself || ride != Ride.RECORDING || questionOpen) return
-        val held = if (prefs.holdBack) heldBack(speedMps, turnM) else null
-        if (held != null) {
-            log("Trinkfrage zurückgehalten: " + if (held == Held.STANDING) "du stehst" else "kurz vor dem Abbiegen")
-            return
-        }
-        ask(Source.AUTOMATIC)
-    }
-
     /** Opens the question from wherever we are and writes down when Android or the Karoo did not let it. */
-    fun ask(source: Source) {
+    fun ask(source: Source, item: String? = null) {
         askedAt = SystemClock.elapsedRealtime()
         val asked = askedAt
         startActivity(Intent(this, QuestionActivity::class.java)
             .putExtra("source", source.name)
+            .putExtra("item", item)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
         handler.postDelayed({
             if (questionShownAt >= asked) return@postDelayed
             val allowed = if (Settings.canDrawOverlays(this)) "mit" else "ohne"
-            log("Trinkfrage ging NICHT von selbst auf ($allowed Erlaubnis „Über anderen Apps“)")
-            alert("Trinken?", "Die Frage durfte nicht aufgehen. Tippe auf das Feld CarbStock Test.")
+            log("Frage ging NICHT von selbst auf ($allowed Erlaubnis „Über anderen Apps“)")
+            alert("Trinken?", "Die Frage durfte nicht aufgehen. Tippe auf ein CarbStock-Feld.")
         }, OPEN_WITHIN_MS)
     }
 
@@ -345,8 +392,9 @@ class App : Application() {
     ))
 
     fun copyText() {
+        val text = fuel.pasteText() ?: return
         runCatching {
-            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("CarbStock", PASTE_TEXT))
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("CarbStock", text))
         }.onSuccess { log("Text in der Zwischenablage (Fahrt: ${ride.label})") }
             .onFailure { log("Zwischenablage ging nicht: ${it.javaClass.simpleName}") }
     }
@@ -390,6 +438,12 @@ class App : Application() {
         points = emptyList()
         log("Kartenpunkte: Entfernen gesendet. Sind sie weg?")
     }
+
+    fun prove(probe: Probe) {
+        if (probe.name !in prefs.proven) prefs.proven = prefs.proven + probe.name
+    }
+
+    fun proven(probe: Probe) = probe.onDevice || probe.name in prefs.proven
 
     fun log(text: String) {
         Log.i("CarbStock", text)

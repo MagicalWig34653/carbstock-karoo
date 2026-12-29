@@ -12,3 +12,15 @@
 | 28.12.2026 | Drei Fragen aus 7.1 als Proben: Hinweis nach 2 Minuten bei dunklem Bildschirm; Zahl der Werte je Datenstrom am Ende jeder Fahrt; „Feld angemeldet/abgemeldet“ beim Seitenwechsel. Drosseln lässt karoo-ext 1.1.10 nicht zu: ein Abo nennt nur die Art des Stroms | Am Gerät zu klären, bevor die Fahrtfunktionen gebaut werden |
 | 28.12.2026 | Noch keine Kopie der gemeinsamen Testfälle | Die Fälle entstehen erst mit dem Rechenkern in CarbStockCore; die Kopie mit Abgleich kommt mit dem Datenfeld |
 | 28.12.2026 | Die Hotspot-Probe ist eine HTTP-Antwortzeile auf Port 8737, nur solange die Seite offen ist | Prüft allein die Erreichbarkeit; die spätere Übertragung ist verschlüsselt und gekoppelt |
+| 29.12.2026 | „In der Fahrt von selbst fragen“ ist ab Werk **an** (ersetzt die Entscheidung vom 28.12. für die Testversion) und wirkt nur mit geladenem Plan und der Erlaubnis „Über anderen Apps“ | So steht es im Konzept für die App mit Plan; die Frage ging am Karoo von selbst auf |
+| 29.12.2026 | Jeder fällige Posten wird einmal gefragt, Essen vor Trinken. „Nein“ heißt ausgelassen, keine Antwort heißt offen, „Später“ verschiebt um 10 Minuten | Trinken kommt ohnehin wieder; nichts wird ohne Antwort gezählt |
+| 29.12.2026 | Jeder fällige Posten bekommt genau einmal einen Hinweis, auch wenn ein Datenfeld sichtbar ist | Die App weiß nicht, welche Fahrtseite gerade zu sehen ist |
+| 29.12.2026 | Ein verpasster Trink-Zeitpunkt verfällt, sobald der nächste fällig ist; der Hinweis „Nur Wasser“ nach 5 Minuten | Sonst stauen sich unbeantwortete Erinnerungen |
+| 29.12.2026 | Trink-Zeitpunkte leitet der Karoo nur ab, wenn der Plan selbst keine enthält | Der Plan vom Telefon hat Vorrang |
+| 29.12.2026 | Orte auf der Route werden in km gezeigt und nur zur vollen Fahrminute neu gerechnet (bis zu 60 s Nachlauf) | Strom: höchstens ein Bild je Feld und Minute |
+| 29.12.2026 | Route „passt nicht“, wenn die Länge um mehr als 5 % abweicht oder sie rückwärts gefahren wird; dann läuft der Plan nach Fahrzeit, mit einem Hinweis | karoo-ext nennt nur Länge und Richtung |
+| 29.12.2026 | Protokollarten „verschoben“ und „getauscht“ kommen neu hinzu (CarbStockCore kennt sie noch nicht) | Nötig für „Später“ und „Tauschen“; für die Übertragung in Stufe 5 nachzuziehen |
+| 29.12.2026 | Die Fahrzeit (`ELAPSED_TIME`) wird als Millisekunden gelesen | Annahme; am Gerät mit Prüfzeile S2 zu bestätigen |
+| 29.12.2026 | Bis zur Übertragung vom Telefon (Stufe 5) kommt der Plan als Beispielplan im Planformat v1 aus der App; eine laufende Fahrt behält ihren Plan | Auftrag Stufe 4 |
+| 29.12.2026 | Das Carbs-Soll bleibt das ursprünglich geplante; „je Stunde“ ab Fahrminute 30; der volle Balken ist die ganze Fahrt | Verschieben oder Auslassen soll das Ziel nicht schönen |
+| 29.12.2026 | Gemeinsame Testfälle als Kopie in `core/src/test/resources/carbstock-fixtures`, Quell-Commit in `SOURCE`; die CI vergleicht (`tools/check-fixtures.sh`) | Kotlin und Swift müssen gleich rechnen |

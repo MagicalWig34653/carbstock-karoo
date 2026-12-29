@@ -46,7 +46,8 @@ data class FieldContent(
 sealed class Board {
     data object NoPlan : Board()
     data object UnknownVersion : Board()
-    class Riding(val ride: Ride, val paused: Boolean) : Board()
+    /** [active]: a ride is recording or paused, so that something can be confirmed. */
+    class Riding(val ride: Ride, val paused: Boolean, val active: Boolean = true) : Board()
 }
 
 /** Too early in a ride, a rate per hour says nothing. */
@@ -182,7 +183,7 @@ private fun upcoming(field: Field, board: Board.Riding, vararg kinds: PlanItemKi
         subtitle = fullness(pic.level)
     }
     return FieldContent(field, if (due) FieldState.DUE else FieldState.COUNTDOWN, pic, value, unit, title, subtitle,
-        paused = board.paused, itemId = item.id, confirm = confirmWord(item.kind),
+        paused = board.paused, itemId = item.id, confirm = confirmWord(item.kind).takeIf { board.active },
         spoken = "${field.label}: " + listOfNotNull(pic.spoken, title.takeIf { it != pic.shape.spoken }, subtitle,
             spokenUntil(value, unit), "Pause".takeIf { board.paused }).joinToString(", "))
 }

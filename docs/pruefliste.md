@@ -1,28 +1,50 @@
 # Prüfliste am Karoo
 
-**Zuerst Version 0.3 installieren, nicht die neueste**, damit sich danach das Update prüfen lässt (Zeile 8):
-<https://github.com/MagicalWig34653/carbstock-karoo/releases/download/v0.3/carbstock.apk>
-Den Link am iPhone mit der Hammerhead Companion App teilen und am Karoo bestätigen.
+## Installieren
 
-Keine echte Fahrt nötig. „Testfahrt“ heißt: zu Hause eine Fahrt starten und danach verwerfen.
-Oben in der App steht die Version der Karoo-Software, bitte einmal mit melden. Alles, was passiert, schreibt die App unten ins
-**Protokoll**; ein Foto davon reicht als Rückmeldung.
+Direkter Link zur neuesten APK:
+<https://github.com/MagicalWig34653/carbstock-karoo/releases/latest/download/carbstock.apk>
 
-| Nr. | Antippen | Das soll passieren | geht / geht nicht |
+Den Link am iPhone mit der Hammerhead Companion App teilen und am Karoo bestätigen. Wer 0.4 schon hat, bekommt die neue
+Version auch als Update bei den Erweiterungen angeboten.
+
+Keine echte Fahrt nötig. „Testfahrt“ heißt: zu Hause eine Fahrt starten und danach verwerfen. Oben in der App steht die
+Version der Karoo-Software, bitte einmal mit melden. Unten in der App zeigt „Protokoll anzeigen“, was passiert ist.
+
+## Datenfelder (ab der Version mit den sechs Feldern)
+
+Vorher in der App: „Beispielplan laden“ und unter „Einrichtung“ die Erlaubnis „Über anderen Apps“ geben.
+
+| Nr. | Tun | Das soll passieren | geht / geht nicht |
 |---|---|---|---|
-| 1a | „Frage jetzt zeigen“, dann die vier Tasten (ab der zweiten Sekunde) | Oben links weniger, oben rechts mehr, unten links „Nein“, unten rechts „Ja“. Im Protokoll steht der Name jeder Taste. | |
-| 1b | Testfahrt starten, App öffnen, „Frage in 20 Sekunden zeigen“, zur Fahrtseite wechseln | Die Frage geht von selbst im unteren Drittel auf, darüber bleibt die Fahrtseite sichtbar. | |
-| 1c | Dabei „Ja“ (unten rechts), ein zweites Mal „Nein“ (unten links) | **Die Fahrt pausiert nicht und es gibt keine Runde.** Im Protokoll: „Während der Frage: keine Pause, keine Runde“. | |
-| 1d | Nur falls 1b nicht ging: „Über anderen Apps erlauben“, dann 1b wiederholen. Gibt es die Einstellung am Karoo nicht, einmal am Rechner: `adb shell appops set de.linolaske.carbstock.karoo SYSTEM_ALERT_WINDOW allow` | Jetzt geht die Frage von selbst auf. Im Emulator ging sie erst mit dieser Erlaubnis auf. | |
-| 2 | In der Testfahrt das Feld „CarbStock Test“ auf eine Seite legen und antippen; danach lange drücken | Die Frage geht auf. Langes Drücken öffnet weiter das Menü des Karoo. | |
-| 3 | Testfahrt: „Hinweis in 20 Sekunden“, zur Karte wechseln. Dann „Hinweis in 2 Minuten“ und den Bildschirm dunkel werden lassen | Beide Hinweise erscheinen, der zweite pünktlich. Im Protokoll steht, nach wie vielen Sekunden er gesendet wurde. | |
-| 4 | „3 Punkte zeigen“, Karte öffnen, Punkt „Riegel“ antippen; zurück in die App, „Punkte entfernen“, wieder zur Karte und zusehen | Drei Punkte um dich; bei „Riegel“ ein Knopf „Gegessen“; nach etwa 10 Sekunden verschwinden die Punkte vor deinen Augen. | |
-| 5 | Testfahrt beenden und auf der Seite danach in die Beschreibung einfügen | Der Text „Gegessen und getrunken: …“ lässt sich einfügen. | |
-| 6a | Testfahrt **ohne** Route, ein paar Meter bewegen, App öffnen | Unter „Werte vom Karoo“ stehen Fahrzeit und Steigung. | |
-| 6b | In der Testfahrt mindestens 10 Sekunden pausieren, dann weiter; einmal von Hand, einmal mit Auto-Pause | Im Protokoll: „Fahrzeit stand in der Pause still“ (Pause bzw. Auto-Pause). | |
-| 6c | Ohne Leistungsmesser fahren, eine Route laden und verlassen (draußen, wenn es sich ergibt) | „Kalorien“ und „Auf der Route“ zeigen Werte; „Auf der Route“ ändert sich beim Verlassen. | |
-| 6d | Das Feld auf eine Seite legen, auf eine andere Seite wechseln und zurück; dann die Testfahrt beenden | Im Protokoll steht, ob „Feld abgemeldet“ beim Wechseln kommt, und wie oft jeder Datenstrom geliefert hat. | |
-| 7 | Karoo mit dem Hotspot des iPhones verbinden, App offen lassen, am iPhone die angezeigte Adresse in Safari öffnen | Am iPhone steht „CarbStock Karoo erreicht.“ | |
-| 8 | Nach den Proben: Der Karoo bietet bei den Erweiterungen 0.4 an (die App nennt es oben), annehmen | Das Update läuft durch, Schalter und Protokoll sind noch da. | |
+| S1 | Die Felder „Als Nächstes“, „Nur Essen“, „Nur Trinken“, „Carbs“, „Natrium“ und „Plan“ auf Fahrtseiten legen, klein, breit, hoch und groß | Nichts ist abgeschnitten, hell und dunkel | |
+| S2 | Testfahrt starten und ein paar Minuten laufen lassen | Die Minuten in den Feldern zählen mit der Fahrzeit herunter, höchstens eine Minute nachlaufend | |
+| S3 | Warten, bis ein Feld gelb „Jetzt“ zeigt (nach 15 Minuten) | Ein Hinweis erscheint einmal; mit Erlaubnis geht die Frage von selbst auf | |
+| S4 | Im großen Feld „Gegessen“ / „Getrunken“ und „Später“ antippen | Das Feld zeigt den nächsten Posten; die Fahrt läuft weiter, ohne Pause und Runde | |
+| S5 | Ein kleines Feld antippen | Die Seite zum Bestätigen und Tauschen geht auf, auch mit Flaschenstand | |
+| S6 | Pausieren | Die Felder zeigen „Pause“, die Minuten stehen | |
+| S7 | Testfahrt beenden und in die Beschreibung einfügen | „Gegessen und getrunken: …“ mit deinen Mengen | |
+
+## Proben
+
+Stand 28.12.2026, Testfahrt von gut 3 Minuten.
+
+| Nr. | Probe | Stand |
+|---|---|---|
+| 1a | „Frage jetzt zeigen“, dann die vier Tasten (ab der zweiten Sekunde) | offen |
+| 1b | Die Frage geht in der Fahrt von selbst auf | **belegt** (zweimal, mit der Erlaubnis „Über anderen Apps“) |
+| 1c | Während der Frage keine Pause und keine Runde | **belegt** für Antworten per Tippen |
+| 1c | Antwort per **Taste** während der Fahrt | offen |
+| 2 | Feld antippen | **belegt** (die Frage ging auf); langes Drücken offen |
+| 3 | Hinweis nach 20 Sekunden | **belegt** |
+| 3 | Hinweis nach 2 Minuten bei dunklem Bildschirm | offen |
+| 4 | Punkte auf der Karte setzen und wieder entfernen | offen |
+| 5 | Text liegt in der Zwischenablage, auch beim Beenden der Fahrt | **belegt**; das Einfügen selbst offen |
+| 6a | Fahrzeit, Tempo und Steigung kommen an (etwa bis zu eine Meldung je Sekunde) | **belegt** |
+| 6b | Fahrzeit steht in einer Pause von mindestens 10 Sekunden | offen |
+| 6c | Kalorien, Leistung und Route | offen |
+| 6d | Felder melden sich im Lauf der Fahrt ab und wieder an | **belegt**; beim Seitenwechsel im Einzelnen offen |
+| 7 | Verbindung über den Hotspot des iPhones | offen |
+| 8 | Update aus der App heraus | offen |
 
 Nicht in dieser App: Wetter über WeatherKit, das prüft die iPhone-App.

@@ -1,6 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">CarbStock</string>
-    <string name="field_name">CarbStock Test</string>
-    <string name="field_description">Antippen öffnet die Trinkfrage</string>
+    <string name="field_next">Als Nächstes</string>
+    <string name="field_next_description">Was zuerst dran ist: Essen oder Trinken</string>
+    <string name="field_eat">Nur Essen</string>
+    <string name="field_eat_description">Das nächste Essen aus dem Plan</string>
+    <string name="field_drink">Nur Trinken</string>
+    <string name="field_drink_description">Flasche und nächster Schluck</string>
+    <string name="field_carbs">Carbs</string>
+    <string name="field_carbs_description">Gegessen gegen den Plan bis jetzt</string>
+    <string name="field_sodium">Natrium</string>
+    <string name="field_sodium_description">Natrium gegen den Plan bis jetzt</string>
+    <string name="field_plan">Plan</string>
+    <string name="field_plan_description">Die nächsten Posten der Reihe nach</string>
 </resources>

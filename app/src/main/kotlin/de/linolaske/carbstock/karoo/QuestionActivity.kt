@@ -14,6 +14,10 @@ import carbstock.core.Answer
 import carbstock.core.DrinkQuestion
 import carbstock.core.KEY_GUARD_MS
 import carbstock.core.Key
+import carbstock.core.PlanItem
+import carbstock.core.PlanItemKind
+import carbstock.core.PlanProduct
+import carbstock.core.sips
 
 /** After the question closed, the Karoo gets this long to report a pause or lap its keys may have caused. */
 private const val SETTLE_MS = 2_000L
@@ -28,6 +32,11 @@ class QuestionActivity : Activity() {
     private val app get() = application as App
     private lateinit var question: DrinkQuestion
     private var openedAt = 0L
+    /** The plan item asked about; null for the probe of the keys. */
+    private var itemId: String? = null
+    private var item: PlanItem? = null
+    /** For food: what is planned first, then the reserve; minus and plus switch. */
+    private var choices = emptyList<PlanProduct>()
     private var source = Source.BUTTON
     private var disturbancesBefore = 0
     private var how = ""
@@ -52,6 +61,7 @@ class QuestionActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         source = intent.getStringExtra("source")?.let(Source::valueOf) ?: Source.BUTTON
+        itemId = intent.getStringExtra("item")
         setFinishOnTouchOutside(false)
         window.setGravity(Gravity.BOTTOM)
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
@@ -62,7 +72,11 @@ class QuestionActivity : Activity() {
 
     private fun start() {
         openedAt = SystemClock.elapsedRealtime()
-        question = DrinkQuestion(openedAt, 2)
+        val ride = app.fuel.ride
+        item = ride?.open()?.firstOrNull { it.item.id == itemId }?.item
+        val food = item?.takeIf { it.kind == PlanItemKind.EAT }
+        choices = food?.product?.let { listOf(it) + ride!!.reserve() } ?: emptyList()
+        question = DrinkQuestion(openedAt, if (food != null) 1 else item?.sips ?: 2)
         disturbancesBefore = app.disturbances
         how = ""
         done = false
@@ -71,6 +85,8 @@ class QuestionActivity : Activity() {
         app.questionShownAt = openedAt
         app.questionOpen = true
         app.log("Trinkfrage offen (${describe(source)})")
+        if (source == Source.AUTOMATIC) app.prove(Probe.ASKS_BY_ITSELF)
+        if (source == Source.FIELD) app.prove(Probe.FIELD_TAP)
         app.handler.removeCallbacks(ticker)
         ticker.run()
     }
@@ -85,6 +101,7 @@ class QuestionActivity : Activity() {
     private fun press(key: Key, by: String) {
         if (!question.press(key, SystemClock.elapsedRealtime())) return
         how = by
+        if (app.ride != RideStatus.IDLE && by != "Tippen" && question.answer != null) app.prove(Probe.KEY_ANSWER)
         draw()
     }
 
@@ -126,25 +143,44 @@ class QuestionActivity : Activity() {
             else -> "keine Antwort, bleibt offen"
         }
         app.log("Trinkfrage: $answer" + if (how.isEmpty()) "" else " ($how)")
+        record()
         val app = app
         val before = disturbancesBefore
-        val wasRecording = app.ride != Ride.IDLE
+        val wasRecording = app.ride != RideStatus.IDLE
         app.handler.postDelayed({
             app.log(when {
                 !wasRecording -> "Dabei lief keine Fahrt, Pause und Runde nicht geprüft"
-                app.disturbances == before -> "Während der Frage: keine Pause, keine Runde"
+                app.disturbances == before -> "Während der Frage: keine Pause, keine Runde".also { app.prove(Probe.NO_PAUSE_OR_LAP) }
                 else -> "ACHTUNG: Während der Frage gab es eine Pause oder Runde"
             })
         }, SETTLE_MS)
         finish()
     }
 
-    private fun sips(n: Int) = if (n == 1) "1 Schluck" else "$n Schlucke"
+    private val chosen get() = choices.getOrNull((question.sips - 1) % maxOf(1, choices.size))
+
+    /** The answer goes into the log of the ride: yes is taken, no is left out, no answer stays open. */
+    private fun record() {
+        val id = item?.id ?: return
+        val food = chosen
+        app.fuel.act { ride ->
+            if (ride.open().none { it.item.id == id }) return@act
+            when (question.answer) {
+                Answer.YES -> {
+                    if (food != null && food.id != item?.product?.id) ride.swapWithReserve(id, food.id)
+                    ride.confirm(id, if (food == null) question.sips else null)
+                }
+                Answer.NO -> ride.skip(id)
+                else -> {}
+            }
+        }
+    }
 
     /** Asked again while still open: start over. */
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         source = intent.getStringExtra("source")?.let(Source::valueOf) ?: source
+        itemId = intent.getStringExtra("item")
         start()
     }
 
@@ -156,8 +192,12 @@ class QuestionActivity : Activity() {
 
     private fun draw() {
         val since = SystemClock.elapsedRealtime() - openedAt
-        title.text = sips(question.sips)
-        note.text = "Getrunken?\nnoch ${((ANSWER_WITHIN_MS - since + 999) / 1000).coerceAtLeast(0)} s"
+        val food = chosen
+        val name = food?.name ?: sips(question.sips)
+        // one line per word at most, so a product name shrinks instead of breaking inside a word
+        title.maxLines = name.split(' ').size.coerceAtMost(2)
+        title.text = name
+        note.text = (if (food != null) "Gegessen?" else "Getrunken?") + "\nnoch ${((ANSWER_WITHIN_MS - since + 999) / 1000).coerceAtLeast(0)} s"
         keys.forEach { it.alpha = if (since < KEY_GUARD_MS) 0.35f else 1f }
     }
 
@@ -175,12 +215,13 @@ class QuestionActivity : Activity() {
             )
             setOnClickListener { press(k, "Tippen"); if (question.answer != null) close() }
         }
-        val minus = key("−", Key.MINUS, false).apply { contentDescription = "Ein Schluck weniger" }
-        val plus = key("+", Key.PLUS, false).apply { contentDescription = "Ein Schluck mehr" }
+        val minus = key("−", Key.MINUS, false).apply { contentDescription = if (choices.isEmpty()) "Ein Schluck weniger" else "Vorheriges Produkt" }
+        val plus = key("+", Key.PLUS, false).apply { contentDescription = if (choices.isEmpty()) "Ein Schluck mehr" else "Nächstes Produkt aus der Reserve" }
         val no = key("Nein", Key.NO, false)
         val yes = key("Ja", Key.YES, true)
         keys = listOf(minus, plus, no, yes)
         title = TextView(this).apply { textSize = 22f; setTextColor(getColor(R.color.ink)); gravity = Gravity.CENTER; setTypeface(typeface, android.graphics.Typeface.BOLD) }
+        title.setAutoSizeTextTypeUniformWithConfiguration(12, 22, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
         note = TextView(this).apply { textSize = 14f; setTextColor(getColor(R.color.muted)); gravity = Gravity.CENTER }
         fun row(left: TextView, middle: TextView, right: TextView) = LinearLayout(this).apply {
             addView(left, LinearLayout.LayoutParams(dp(68), MATCH_PARENT))
