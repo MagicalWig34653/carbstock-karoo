@@ -25,7 +25,7 @@ import carbstock.core.parseLog
 import carbstock.core.titleOf
 import java.io.File
 
-/** How often the app woke for the plan, drew a picture and wrote a file (7.1: each has a fixed upper bound in the tests). */
+/** How often the app woke for the plan, drew a picture and wrote a file or setting (7.1: each has a fixed upper bound in the tests). */
 class Counters {
     var wakeups = 0
     var draws = 0
@@ -47,7 +47,7 @@ class ShownField(val field: Field, val width: Int, val height: Int, val push: (F
  * something was tapped; there is no timer. Files: the plan, the plan of the running ride, and its log.
  */
 class Fuel(private val app: App) {
-    val counters = Counters()
+    val counters get() = app.counters
     private val planFile = File(app.filesDir, "plan.json")
     private val ridePlanFile = File(app.filesDir, "ride-plan.json")
     private val logFile = File(app.filesDir, "ride-log.json")
@@ -64,6 +64,7 @@ class Fuel(private val app: App) {
     private val hinted = HashSet<String>()
     private val asked = HashSet<String>()
     private var routeSaid = false
+    private val held = HashSet<String>()
     private var routeMeters: Double? = null
     private var routeReversed = false
 
@@ -92,7 +93,8 @@ class Fuel(private val app: App) {
         }
         ride = plan?.let { p ->
             val log = if (running && logFile.exists()) runCatching { parseLog(logFile.readText()) }.getOrDefault(emptyList()) else emptyList()
-            Ride(p, log).also { it.minute = if (running) app.prefs.rideMinute else 0 }
+            // until the Karoo sends the time again: the minute of the last pause or tap
+            Ride(p, log).also { it.minute = if (running) maxOf(app.prefs.rideMinute, log.lastOrNull()?.minute ?: 0) else 0 }
         }
         publish()
     }
@@ -110,7 +112,6 @@ class Fuel(private val app: App) {
 
     fun removePlan() {
         planFile.delete()
-        counters.writes++
         if (app.ride == RideStatus.IDLE) restore()
         app.listen()
         app.changed()
@@ -121,12 +122,15 @@ class Fuel(private val app: App) {
         if (!app.prefs.rideOpen) {
             logFile.delete()
             ridePlanFile.delete()
-            if (planFile.exists()) planFile.copyTo(ridePlanFile)
+            if (planFile.exists()) {
+                planFile.copyTo(ridePlanFile)
+                counters.writes++
+            }
             app.prefs.rideOpen = true
             app.prefs.rideMinute = 0
-            counters.writes++
             hinted.clear()
             asked.clear()
+            held.clear()
             routeSaid = false
         }
         restore()
@@ -143,8 +147,15 @@ class Fuel(private val app: App) {
         val ride = ride ?: return
         if (app.ride == RideStatus.IDLE || minute == ride.minute) return
         ride.minute = minute
-        app.prefs.rideMinute = minute
         calculate()
+        // an open page counts down with the ride
+        app.changed()
+    }
+
+    /** Kept at events only (pause, resume), never by the clock. */
+    fun saveMinute() {
+        val minute = ride?.minute ?: return
+        if (app.prefs.rideOpen && minute != app.prefs.rideMinute) app.prefs.rideMinute = minute
     }
 
     fun navigation(meters: Double?, reversed: Boolean) {
@@ -230,9 +241,10 @@ class Fuel(private val app: App) {
         val ask = due.filter { it.item.kind == PlanItemKind.EAT || it.item.kind == PlanItemKind.DRINK }
             .sortedBy { it.item.kind != PlanItemKind.EAT }.firstOrNull { key(it) !in asked } ?: return
         if (!app.prefs.askByItself || app.questionOpen || !Settings.canDrawOverlays(app)) return
-        val held = if (app.prefs.holdBack) heldBack(app.speedMps, app.turnM) else null
-        if (held != null) {
-            app.log("Frage zurückgehalten: " + if (held == Held.STANDING) "du stehst" else "kurz vor dem Abbiegen")
+        val reason = if (app.prefs.holdBack) heldBack(app.speedMps, app.turnM) else null
+        if (reason != null) {
+            // said once for each item, however long the reason lasts
+            if (held.add(key(ask))) app.log("Frage zurückgehalten: " + if (reason == Held.STANDING) "du stehst" else "kurz vor dem Abbiegen")
             return
         }
         asked += key(ask)

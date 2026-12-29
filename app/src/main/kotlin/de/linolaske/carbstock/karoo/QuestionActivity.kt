@@ -84,11 +84,29 @@ class QuestionActivity : Activity() {
         app.handler.removeCallbacks(releaseOverdue)
         app.questionShownAt = openedAt
         app.questionOpen = true
-        app.log("Trinkfrage offen (${describe(source)})")
+        app.log("$asking offen (${describe(source)})")
+        labelSteps()
         if (source == Source.AUTOMATIC) app.prove(Probe.ASKS_BY_ITSELF)
         if (source == Source.FIELD) app.prove(Probe.FIELD_TAP)
         app.handler.removeCallbacks(ticker)
         ticker.run()
+    }
+
+    private val asking get() = if (choices.isEmpty()) "Trinkfrage" else "Frage zum Essen"
+
+    /** Minus and plus: sips of a drink, or another product for food; with words, for the eye and for reading out. */
+    private fun labelSteps() {
+        val (minus, plus) = keys
+        val food = choices.isNotEmpty()
+        fun step(key: TextView, sign: String, spokenFood: String, spokenDrink: String) {
+            key.text = if (!food) sign else android.text.SpannableString("$sign\nProdukt").apply {
+                setSpan(android.text.style.RelativeSizeSpan(0.6f), sign.length + 1, length, 0)
+            }
+            key.contentDescription = if (food) spokenFood else spokenDrink
+            key.visibility = if (food && choices.size < 2) android.view.View.INVISIBLE else android.view.View.VISIBLE
+        }
+        step(minus, if (food) "‹" else "−", "Vorheriges Produkt", "Ein Schluck weniger")
+        step(plus, if (food) "›" else "+", "Nächstes Produkt aus der Reserve", "Ein Schluck mehr")
     }
 
     private fun describe(s: Source) = when (s) {
@@ -138,11 +156,11 @@ class QuestionActivity : Activity() {
         app.handler.removeCallbacks(releaseOverdue)
         app.questionOpen = false
         val answer = when (question.answer) {
-            Answer.YES -> "Ja, ${sips(question.sips)}"
+            Answer.YES -> "Ja, ${chosen?.name ?: sips(question.sips)}"
             Answer.NO -> "Nein"
             else -> "keine Antwort, bleibt offen"
         }
-        app.log("Trinkfrage: $answer" + if (how.isEmpty()) "" else " ($how)")
+        app.log("$asking: $answer" + if (how.isEmpty()) "" else " ($how)")
         record()
         val app = app
         val before = disturbancesBefore
@@ -215,8 +233,8 @@ class QuestionActivity : Activity() {
             )
             setOnClickListener { press(k, "Tippen"); if (question.answer != null) close() }
         }
-        val minus = key("−", Key.MINUS, false).apply { contentDescription = if (choices.isEmpty()) "Ein Schluck weniger" else "Vorheriges Produkt" }
-        val plus = key("+", Key.PLUS, false).apply { contentDescription = if (choices.isEmpty()) "Ein Schluck mehr" else "Nächstes Produkt aus der Reserve" }
+        val minus = key("−", Key.MINUS, false)
+        val plus = key("+", Key.PLUS, false)
         val no = key("Nein", Key.NO, false)
         val yes = key("Ja", Key.YES, true)
         keys = listOf(minus, plus, no, yes)

@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -13,6 +14,7 @@ import android.provider.Settings
 import android.util.Log
 import carbstock.core.Held
 import carbstock.core.PauseCheck
+import carbstock.core.PlanItemKind
 import carbstock.core.checkPause
 import carbstock.core.heldBack
 import io.hammerhead.karooext.KarooSystemService
@@ -77,47 +79,53 @@ enum class Probe(val label: String, val onDevice: Boolean = false) {
 /** Where a question came from. */
 enum class Source { BUTTON, DELAYED, AUTOMATIC, FIELD }
 
-class Prefs(context: Context) {
+class Prefs(context: Context, private val counters: Counters) {
     private val p = context.getSharedPreferences("carbstock", Context.MODE_PRIVATE)
+
+    /** The only way to the settings file, so that no write goes uncounted. */
+    private fun store(change: SharedPreferences.Editor.() -> Unit) {
+        counters.writes++
+        p.edit().apply(change).apply()
+    }
     /** The question opens by itself when something is due, if Android allows it (setup step). */
     var askByItself: Boolean
         get() = p.getBoolean("ask", true)
-        set(v) { p.edit().putBoolean("ask", v).apply() }
+        set(v) { store { putBoolean("ask", v) } }
     var holdBack: Boolean
         get() = p.getBoolean("holdBack", true)
-        set(v) { p.edit().putBoolean("holdBack", v).apply() }
+        set(v) { store { putBoolean("holdBack", v) } }
     var searchUpdates: Boolean
         get() = p.getBoolean("updates", true)
-        set(v) { p.edit().putBoolean("updates", v).apply() }
+        set(v) { store { putBoolean("updates", v) } }
     var manifest: String?
         get() = p.getString("manifestText", null)
-        set(v) { p.edit().putString("manifestText", v).apply() }
+        set(v) { store { putString("manifestText", v) } }
     var manifestAt: Long
         get() = p.getLong("manifestAt", 0)
-        set(v) { p.edit().putLong("manifestAt", v).apply() }
+        set(v) { store { putLong("manifestAt", v) } }
     var cleared: String
         get() = p.getString("cleared", "")!!
-        set(v) { p.edit().putString("cleared", v).apply() }
+        set(v) { store { putString("cleared", v) } }
     var rideOpen: Boolean
         get() = p.getBoolean("rideOpen", false)
-        set(v) { p.edit().putBoolean("rideOpen", v).apply() }
+        set(v) { store { putBoolean("rideOpen", v) } }
     var rideMinute: Int
         get() = p.getInt("rideMinute", 0)
-        set(v) { p.edit().putInt("rideMinute", v).apply() }
+        set(v) { store { putInt("rideMinute", v) } }
     /** The text for the description of the last ride. */
     var rideText: String
         get() = p.getString("rideText", "")!!
-        set(v) { p.edit().putString("rideText", v).apply() }
+        set(v) { store { putString("rideText", v) } }
     var proven: Set<String>
         get() = p.getStringSet("proven", emptySet())!!
-        set(v) { p.edit().putStringSet("proven", v).apply() }
+        set(v) { store { putStringSet("proven", v) } }
     var installedVersion: Int
         get() = p.getInt("installedVersion", 0)
-        set(v) { p.edit().putInt("installedVersion", v).apply() }
+        set(v) { store { putInt("installedVersion", v) } }
     /** What the probes found out, newest first, one line each. */
     var log: String
         get() = p.getString("log", "")!!
-        set(v) { p.edit().putString("log", v).apply() }
+        set(v) { store { putString("log", v) } }
 }
 
 /** Holds the connection to the Karoo and writes down what each probe shows. Nothing here ever leaves the device. */
@@ -131,6 +139,8 @@ class App : Application() {
     val handler = Handler(Looper.getMainLooper())
     var onChange: (() -> Unit)? = null
 
+    /** How often the app woke for the plan, drew a picture and wrote to storage. */
+    val counters = Counters()
     lateinit var fuel: Fuel
         private set
     var ride = RideStatus.IDLE
@@ -190,7 +200,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        prefs = Prefs(this)
+        prefs = Prefs(this, counters)
         updates = Updates(this)
         fuel = Fuel(this)
         fuel.restore()
@@ -293,6 +303,7 @@ class App : Application() {
         // the ride ended while the app was not running
         if (now == RideStatus.IDLE && ride == RideStatus.IDLE && prefs.rideOpen) fuel.rideEnded()
         if (now == ride) return
+        if (ride != RideStatus.IDLE) fuel.saveMinute()
         val before = ride
         ride = now
         if (before == RideStatus.IDLE) {
@@ -382,7 +393,8 @@ class App : Application() {
             if (questionShownAt >= asked) return@postDelayed
             val allowed = if (Settings.canDrawOverlays(this)) "mit" else "ohne"
             log("Frage ging NICHT von selbst auf ($allowed Erlaubnis „Über anderen Apps“)")
-            alert("Trinken?", "Die Frage durfte nicht aufgehen. Tippe auf ein CarbStock-Feld.")
+            val food = fuel.ride?.open()?.any { it.item.id == item && it.item.kind == PlanItemKind.EAT } == true
+            alert(if (food) "Essen?" else "Trinken?", "Die Frage durfte nicht aufgehen. Tippe auf ein CarbStock-Feld.")
         }, OPEN_WITHIN_MS)
     }
 

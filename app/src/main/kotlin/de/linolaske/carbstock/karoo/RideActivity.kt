@@ -1,6 +1,7 @@
 package de.linolaske.carbstock.karoo
 
 import android.app.Activity
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -12,6 +13,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import carbstock.core.Field
 import carbstock.core.LogEntry
 import carbstock.core.LogKind
 import carbstock.core.Open
@@ -34,6 +36,12 @@ class RideActivity : Activity() {
         super.onCreate(savedInstanceState)
         page = column().apply { setPadding(dp(8), dp(8), dp(8), dp(24)) }
         setContentView(ScrollView(this).apply { addView(page) })
+    }
+
+    /** Tapped again on another field while the page was still there. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
     }
 
     override fun onResume() {
@@ -70,7 +78,13 @@ class RideActivity : Activity() {
         val open = ride.open()
         val food = open.firstOrNull { it.item.kind == PlanItemKind.EAT }
         val drink = open.firstOrNull { it.item.kind != PlanItemKind.EAT }
-        val next = listOfNotNull(food, drink).sortedBy { it.due }
+        // what was tapped stands first; otherwise what is due first
+        val first = when (intent.getStringExtra("field")?.let(Field::valueOf)) {
+            Field.EAT, Field.CARBS -> food
+            Field.DRINK -> drink
+            else -> null
+        }
+        val next = listOfNotNull(food, drink).sortedWith(compareBy({ it !== first }, { it.due }))
         if (next.isEmpty()) card("Plan fertig").addView(text("Alles erledigt.", 16f))
         for (entry in next) item(ride, entry)
         bottles(ride)

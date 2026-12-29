@@ -131,13 +131,13 @@ class E2eTest {
             fun minute(m: Int) = onMain { app.onStream(DataType.Type.ELAPSED_TIME, mapOf(DataType.Field.ELAPSED_TIME to m * 60_000.0)) }
             onMain { app.fuel.loadSample(); app.rideState(RideStatus.RECORDING); app.speedMps = 7.0 }
             minute(15)
-            assertTrue("Trinkfrage offen" !in log(), "switched off")
+            assertTrue("offen (" !in log(), "switched off")
             onMain { app.prefs.askByItself = true; app.speedMps = 0.0 }
             minute(30)
             assertTrue("zurückgehalten: du stehst" in log(), log())
             onMain { app.speedMps = 7.0 }
             minute(31)
-            waitFor { "Trinkfrage offen (von selbst in der Fahrt)" in log() }
+            waitFor { "Frage zum Essen offen (von selbst in der Fahrt)" in log() }
             waitFor { find("Orangen-Gel") != null }
         } finally {
             shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW default")

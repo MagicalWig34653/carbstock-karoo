@@ -28,8 +28,8 @@ fun isLarge(width: Int, height: Int) = width >= WIDE_FROM && height >= TALL_FROM
 
 private const val WIDE_FROM = 340
 private const val TALL_FROM = 260
-/** Smaller text cannot be read on the move. */
-private const val MIN_TEXT_PX = 17.5f
+/** Smaller text cannot be read on the move: 11 dp on the Karoo's 300 dpi screen. */
+private const val MIN_TEXT_PX = 21f
 private const val YELLOW = 0xffffd21f.toInt()
 private const val ON_YELLOW = 0xff15151a.toInt()
 
@@ -51,7 +51,7 @@ private class Painter(private val canvas: Canvas, width: Int, height: Int, night
     private val ink = if (due) ON_YELLOW else if (night) 0xffffffff.toInt() else ON_YELLOW
     private val muted = if (due) ON_YELLOW else if (night) 0xffc3cad3.toInt() else 0xff474d57.toInt()
     private val track = if (night) 0xff39424c.toInt() else 0xffd8dce2.toInt()
-    private val bar = if (night) YELLOW else 0xffd99b00.toInt()
+    private val bar = if (night) YELLOW else 0xff8a5a00.toInt()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     val parts = mutableListOf<Part>()
 
@@ -104,6 +104,18 @@ private class Painter(private val canvas: Canvas, width: Int, height: Int, night
         return shown to smaller
     }
 
+    /** Lines at the largest size, from [size] down to the smallest readable one, at which all of [value] fits. */
+    private fun block(value: String, size: Float, max: Float, bold: Boolean, maxLines: Int): Pair<List<String>, Float>? {
+        val least = MIN_TEXT_PX / scale
+        var now = maxOf(size, least)
+        while (true) {
+            val lines = wrap(value, now, bold, max)
+            if (lines.size <= maxLines && lines.all { widthOf(it, now, bold) <= max }) return lines to now
+            if (now <= least) return null
+            now = maxOf(least, now - 1)
+        }
+    }
+
     /** [y] is the baseline. Returns the width used. */
     private fun text(value: String, x: Float, y: Float, size: Float, color: Int = ink, bold: Boolean = false,
                      max: Float = w - 2 * pad, right: Boolean = false, center: Boolean = false): Float {
@@ -144,13 +156,14 @@ private class Painter(private val canvas: Canvas, width: Int, height: Int, night
         }
     }
 
-    private fun wrap(value: String, size: Float, bold: Boolean): List<String> {
+    /** Broken after a space or a hyphen. */
+    private fun wrap(value: String, size: Float, bold: Boolean, max: Float = w - 2 * pad): List<String> {
         val lines = mutableListOf<String>()
-        for (word in value.split(' ')) {
-            val joined = lines.lastOrNull()?.let { "$it $word" }
-            if (joined != null && widthOf(joined, size, bold) <= w - 2 * pad) lines[lines.lastIndex] = joined else lines += word
+        for (word in value.split(Regex("(?<=[ -])"))) {
+            val joined = lines.lastOrNull()?.let { it + word }
+            if (joined != null && widthOf(joined.trimEnd(), size, bold) <= max) lines[lines.lastIndex] = joined else lines += word
         }
-        return lines
+        return lines.map { it.trimEnd() }.filter { it.isNotEmpty() }
     }
 
     /** "Als Nächstes", "Nur Essen", "Nur Trinken": sign, time, and with room the name. Small shows sign and minutes only. */
@@ -184,8 +197,31 @@ private class Painter(private val canvas: Canvas, width: Int, height: Int, night
         if (detailed) {
             x += number + gap
             val max = w - pad - x
-            text(c.title, x, area.centerY() - 1, 17f, bold = true, max = max)
-            text(c.subtitle, x, area.centerY() + 17, 13f, muted, max = max)
+            // name and details shrink together until both fit the width and the height
+            val least = MIN_TEXT_PX / scale
+            var shrink = 0
+            var names: List<String>
+            var details: List<String>
+            var nameSize: Float
+            var detailSize: Float
+            var total: Float
+            do {
+                nameSize = maxOf(least, 17f - shrink)
+                detailSize = maxOf(least, 13f - shrink)
+                names = wrap(c.title, nameSize, true, max)
+                details = wrap(c.subtitle, detailSize, false, max)
+                total = names.size * nameSize * 1.1f + details.size * detailSize * 1.2f
+                shrink++
+            } while (total > area.height() && nameSize > least)
+            var y = area.centerY() - total / 2
+            for (line in names) {
+                text(line, x, y + nameSize * 0.86f, nameSize, bold = true, max = max)
+                y += nameSize * 1.1f
+            }
+            for (line in details) {
+                text(line, x, y + detailSize * 0.96f, detailSize, muted, max = max)
+                y += detailSize * 1.2f
+            }
         }
         if (large) buttons()
     }
@@ -205,10 +241,13 @@ private class Painter(private val canvas: Canvas, width: Int, height: Int, night
     private fun amount(top: Float) {
         val label = c.title
         if (wide) {
-            val row = top + 26
             val of = widthOf(c.subtitle, 13f, false)
             val value = widthOf(c.value, 28f, true)
-            text(label, pad + 2, row, 13f, muted, max = w - 2 * pad - of - value - 14)
+            val beside = w - 2 * pad - of - value - 14
+            // a label that has no room beside the amounts gets its own line above them
+            val above = widthOf(label, MIN_TEXT_PX / scale, false) > beside
+            val row = top + if (above) 36 else 26
+            if (above) text(label, pad + 2, top + 10, 13f, muted) else text(label, pad + 2, row, 13f, muted, max = beside)
             text(c.subtitle, w - pad - 2, row, 13f, muted, right = true)
             text(c.value, w - pad - 7 - of, row, 28f, bold = true, right = true)
             bar(row + 12)
@@ -245,9 +284,13 @@ private class Painter(private val canvas: Canvas, width: Int, height: Int, night
 
     private fun list(top: Float) {
         val room = h - top - pad
-        val rows = c.rows.take((room / 27f).toInt().coerceIn(1, c.rows.size))
-        val height = min(room / rows.size, 42f)
-        rows.forEachIndexed { i, row ->
+        var count = (room / 27f).toInt().coerceIn(1, c.rows.size)
+        // a long name takes two lines; then there is room for fewer rows
+        val least = MIN_TEXT_PX / scale
+        if (wide && c.rows.take(count).any { widthOf(it.name, maxOf(15f, least), true) > w - 100 })
+            count = (room / (least * 2.3f)).toInt().coerceIn(1, count)
+        val height = min(room / count, 42f)
+        c.rows.take(count).forEachIndexed { i, row ->
             val y = top + i * height
             val now = row.value == "Jetzt"
             if (now) rect(RectF(0f, y, w, y + height), YELLOW)
@@ -257,7 +300,15 @@ private class Painter(private val canvas: Canvas, width: Int, height: Int, night
             val time = text(row.value, w - pad, y + height / 2 + 5.5f, 15f, color, bold = true, right = true)
             val x = pad + picHeight * 0.55f + 9
             val max = w - pad - time - 8 - x
-            if (wide || max >= 60) text(row.name, x, y + height / 2 + 5.5f, 15f, color, bold = true, max = max)
+            if (!wide && max < 60) return@forEachIndexed
+            // where a name does not fit even in two lines, sign and time say enough
+            val (lines, size) = block(row.name, 15f, max, true, 1) ?: block(row.name, 15f, max, true, 2) ?: return@forEachIndexed
+            if (lines.size * size * 1.05f > height) return@forEachIndexed
+            var line = y + (height - lines.size * size * 1.05f) / 2 + size * 0.84f
+            for (part in lines) {
+                text(part, x, line, size, color, bold = true, max = max)
+                line += size * 1.05f
+            }
         }
     }
 
@@ -295,12 +346,10 @@ private class Painter(private val canvas: Canvas, width: Int, height: Int, night
                 body(r(0.1f, 0.24f, 0.9f, 0.98f), light, bw * 0.16f)
                 val level = p.level.coerceIn(0.0, 1.0).toFloat()
                 if (level > 0.02f) rect(r(0.13f, 0.96f - 0.7f * level, 0.87f, 0.96f), color, bw * 0.1f)
+                // a dark line on the surface, so that the level shows even where the drink is as light as the bottle
+                if (level > 0.02f) rect(r(0.1f, 0.937f - 0.7f * level, 0.9f, 0.983f - 0.7f * level), ON_YELLOW)
             }
-            Shape.GEL -> {
-                body(r(0.3f, 0.03f, 0.7f, 0.18f), color, bw * 0.08f)
-                body(r(0.12f, 0.16f, 0.88f, 0.97f), color, bw * 0.14f)
-                drop(box.centerX(), y + bh * 0.58f, bw * 0.2f, if (p.color == 0xffffff || p.color == 0xf2f3f5) outline else 0xffffffff.toInt())
-            }
+            Shape.GEL -> pouch(box, color, outline)
             Shape.BAR -> {
                 body(r(0.16f, 0.05f, 0.84f, 0.95f), color, bw * 0.08f)
                 rect(r(0.24f, 0.09f, 0.76f, 0.24f), 0xff8a5a32.toInt(), bw * 0.06f)
@@ -320,6 +369,45 @@ private class Painter(private val canvas: Canvas, width: Int, height: Int, night
         if (p.caffeine) bolt(x + bw * 0.62f, y, bw * 0.38f)
         if (p.noElectrolytes) noSalt(x, y + bh - bw * 0.42f, bw * 0.42f)
         note("Zeichen", box)
+    }
+
+    /**
+     * The gel pouch of the approved sketch (138 × 200 there, the pouch from 27 to 111 and 3 to 197): torn-off neck and
+     * bottom seam in the pack's colour, a black middle with a drop.
+     */
+    private fun pouch(box: RectF, color: Int, outline: Int) {
+        val shape = Path().apply {
+            moveTo(42f, 8f); quadTo(42f, 3f, 47f, 3f); lineTo(91f, 3f); quadTo(96f, 3f, 96f, 8f); lineTo(96f, 20f)
+            quadTo(96f, 24f, 92f, 24f); quadTo(88f, 28f, 92f, 32f); lineTo(109f, 39f); quadTo(111f, 40f, 111f, 42f); lineTo(111f, 58f)
+            cubicTo(107f, 76f, 105f, 96f, 105f, 116f); cubicTo(105f, 140f, 107f, 160f, 109f, 178f); lineTo(111f, 181f)
+            lineTo(111f, 193f); quadTo(111f, 197f, 107f, 197f); lineTo(31f, 197f); quadTo(27f, 197f, 27f, 193f)
+            lineTo(27f, 181f); lineTo(29f, 178f); cubicTo(31f, 160f, 33f, 140f, 33f, 116f); cubicTo(33f, 96f, 31f, 76f, 27f, 58f)
+            lineTo(27f, 42f); quadTo(27f, 40f, 29f, 39f); lineTo(46f, 32f); quadTo(50f, 28f, 46f, 24f); quadTo(42f, 24f, 42f, 20f)
+            close()
+        }
+        canvas.save()
+        canvas.translate(box.left, box.top)
+        canvas.scale(box.width() / 84f, box.height() / 194f)
+        canvas.translate(-27f, -3f)
+        canvas.save()
+        canvas.clipPath(shape)
+        rect(RectF(27f, 3f, 111f, 197f), 0xff1c1c20.toInt())
+        rect(RectF(27f, 3f, 111f, 62f), color)
+        rect(RectF(27f, 180f, 111f, 197f), color)
+        paint.style = Paint.Style.FILL
+        paint.color = color
+        canvas.drawPath(Path().apply {
+            moveTo(69f, 90f)
+            cubicTo(80f, 108f, 91f, 119f, 91f, 134f)
+            arcTo(47f, 112f, 91f, 156f, 0f, 180f, false)
+            cubicTo(47f, 119f, 58f, 108f, 69f, 90f)
+        }, paint)
+        canvas.restore()
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 4f
+        paint.color = outline
+        canvas.drawPath(shape, paint)
+        canvas.restore()
     }
 
     /** Lightning: with caffeine. */

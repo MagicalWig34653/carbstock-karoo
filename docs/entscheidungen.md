@@ -24,3 +24,8 @@
 | 29.12.2026 | Bis zur Übertragung vom Telefon (Stufe 5) kommt der Plan als Beispielplan im Planformat v1 aus der App; eine laufende Fahrt behält ihren Plan | Auftrag Stufe 4 |
 | 29.12.2026 | Das Carbs-Soll bleibt das ursprünglich geplante; „je Stunde“ ab Fahrminute 30; der volle Balken ist die ganze Fahrt | Verschieben oder Auslassen soll das Ziel nicht schönen |
 | 29.12.2026 | Gemeinsame Testfälle als Kopie in `core/src/test/resources/carbstock-fixtures`, Quell-Commit in `SOURCE`; die CI vergleicht (`tools/check-fixtures.sh`) | Kotlin und Swift müssen gleich rechnen |
+| 29.12.2026 | Die Fahrminute wird nur beim Pausieren und Beenden gespeichert, nicht jede Minute; nach einem Absturz gilt die Minute des letzten Protokolleintrags oder die zuletzt gespeicherte | Konzept 7.1: kein Schreiben ohne Ereignis; die Fahrzeit liefert der Karoo gleich wieder |
+| 29.12.2026 | „Frage zurückgehalten“ steht je Posten nur einmal im Protokoll | Sonst schreibt das Stehen an der Ampel jede Minute |
+| 29.12.2026 | Kleinste Schrift in den Feldern 11 dp; lange Namen brechen um, statt mit „…“ zu enden. Reicht auch das nicht, zeigt die Plan-Liste nur Zeichen und Zeit | In der Fahrt lesbar, nichts halb Gelesenes |
+| 29.12.2026 | Wer ein Feld antippt, sieht dessen Posten auf der Seite zuerst | Ein Tipp, dann bestätigen |
+| 29.12.2026 | Das Gel ist der Beutel aus dem abgenommenen Entwurf; der Flaschenstand hat immer eine dunkle Linie an der Oberfläche, der Balken ist im Hellen dunkel-bernstein | Vom Fläschchen unterscheidbar; Kontrast mindestens 3 : 1 |

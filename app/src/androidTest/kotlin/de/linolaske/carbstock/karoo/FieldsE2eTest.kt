@@ -18,6 +18,7 @@ import carbstock.core.Field
 import carbstock.core.FieldContent
 import carbstock.core.FuelPlan
 import carbstock.core.LogKind
+import carbstock.core.PlanItemKind
 import carbstock.core.Ride
 import carbstock.core.content
 import io.hammerhead.karooext.models.DataType
@@ -50,6 +51,7 @@ class FieldsE2eTest {
         resumed()?.finish()
         app.rideState(RideStatus.IDLE)
         app.prefs.log = ""
+        app.prefs.proven = emptySet()
         app.prefs.askByItself = false
         app.prefs.holdBack = true
         app.speedMps = null
@@ -87,6 +89,9 @@ class FieldsE2eTest {
         val long = next.copy(value = "188", unit = "min", title = "Waldfrucht-Gel mit Koffein extra", subtitle = "120 g Carbs · Koffein")
         for ((w, h) in sizes) for ((name, c) in listOf("carbs" to big, "sodium" to sodium, "next" to long, "minutes" to next.copy(value = "88")))
             check(c, w, h, "$name ${w}x$h")
+        val list = content(Field.PLAN, Board.Riding(Ride(plan()), false))
+        val wordy = list.copy(rows = list.rows.map { it.copy(name = "Waldfrucht-Gel mit Koffein extra", value = "188 min") })
+        for ((w, h) in sizes) check(wordy, w, h, "long list ${w}x$h")
     }
 
     private fun check(c: FieldContent, w: Int, h: Int, what: String) {
@@ -95,7 +100,9 @@ class FieldsE2eTest {
         assertTrue(drawn.parts.isNotEmpty(), "$what draws nothing")
         for (part in drawn.parts) {
             assertTrue(inside.contains(part.box), "$what: ${part.what} is cut off at ${part.box}")
-            if (part.textPx != null) assertTrue(part.textPx >= 17f, "$what: ${part.what} is only ${part.textPx} px high")
+            val least = 11 * context.resources.displayMetrics.density
+            if (part.textPx != null) assertTrue(part.textPx >= least, "$what: ${part.what} is only ${part.textPx} px high")
+            assertTrue(!part.what.endsWith("…"), "$what: shortened to ${part.what}")
         }
         for ((i, a) in drawn.parts.withIndex()) for (b in drawn.parts.drop(i + 1))
             assertTrue(!RectF.intersects(a.box, b.box), "$what: ${a.what} runs into ${b.what}")
@@ -146,10 +153,14 @@ class FieldsE2eTest {
         shot("confirm-page")
         tap("Aus der Reserve")
         waitFor { fuel.ride!!.log.any { it.kind == LogKind.SWAPPED } }
+        scrollTo("Vertippt?")
+        shot("swapped-undo")
         tap("Gegessen")
         waitFor { fuel.ride!!.log.any { it.kind == LogKind.EATEN } }
         tap("Rückgängig")
         waitFor { fuel.ride!!.log.last().kind == LogKind.RETRACTED }
+        scrollTo("Jetzt dran")
+        shot("undone")
         scrollTo("Flaschen")
         tap("½")
         waitFor { fuel.ride!!.log.any { it.kind == LogKind.LEVEL } }
@@ -172,6 +183,7 @@ class FieldsE2eTest {
         shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
         try {
             onMain { app.prefs.askByItself = true; app.speedMps = 7.0 }
+            host("next:478x190,eat:238x190,drink:238x190,carbs:238x190,sodium:238x190")
             minute(25)
             waitFor { find("Gegessen?") != null }
             SystemClock.sleep(1100)
@@ -182,8 +194,16 @@ class FieldsE2eTest {
                 val lines = name.layout
                 for (line in 1 until lines.lineCount) assertTrue(name.text[lines.getLineStart(line) - 1] in " -", "broken inside a word: ${name.text}")
             }
+            // minus and plus change the product here, and say so to the eye and to the ear
+            assertTrue(says("Produkt"), "no word for what the keys do")
+            assertTrue("Nächstes Produkt aus der Reserve" in hostTexts(), hostTexts().joinToString())
+            assertTrue(hostTexts().none { "Schluck" in it }, hostTexts().joinToString())
+            tap("›")
+            SystemClock.sleep(300)
             tap("Ja")
             waitFor { fuel.ride!!.log.any { it.kind == LogKind.EATEN } }
+            waitFor { "Frage zum Essen: Ja, ${fuel.ride!!.log.last().product!!.name}" in log() }
+            assertTrue("Schluck" !in log().lineSequence().first { "Frage zum Essen: Ja" in it }, log())
         } finally {
             shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW default")
         }
@@ -207,20 +227,44 @@ class FieldsE2eTest {
     /** 7.1: one calculation a minute, at most one picture a minute per field, writing only when something happens. */
     @Test fun aFourHourRideStaysUnderTheLimits() {
         var draws = IntArray(Field.entries.size)
-        onMain {
-            app.rideState(RideStatus.RECORDING)
-            Field.entries.forEachIndexed { i, field -> fuel.show(field, 238, 190) { draws[i]++ } }
-            fuel.counters.reset()
-            draws = IntArray(Field.entries.size)
-            for (second in 1..4 * 3600)
-                app.onStream(DataType.Type.ELAPSED_TIME, mapOf(DataType.Field.ELAPSED_TIME to second * 1000.0))
+        // what really reaches the storage, seen from outside: the settings and the app's files
+        val stored = mutableListOf<String>()
+        val watcher = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key -> synchronized(stored) { stored += key ?: "all" } }
+        val settings = context.getSharedPreferences("carbstock", android.content.Context.MODE_PRIVATE)
+        val files = object : android.os.FileObserver(context.filesDir, CLOSE_WRITE or MOVED_TO) {
+            override fun onEvent(event: Int, path: String?) { synchronized(stored) { stored += path ?: "file" } }
         }
-        assertTrue(fuel.counters.wakeups <= 241, "calculations: ${fuel.counters.wakeups}")
-        assertTrue(draws.all { it <= 241 }, "pictures per field: ${draws.toList()}")
-        assertEquals(0, fuel.counters.writes, "nothing was confirmed, nothing is written")
-        onMain { fuel.act { it.extra(it.reserve().first().id) } }
-        assertEquals(1, fuel.counters.writes)
-        onMain { fuel.hideAll() }
+        shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
+        try {
+            onMain {
+                app.rideState(RideStatus.RECORDING)
+                // standing all the way, so that the question is held back every minute
+                app.prefs.askByItself = true
+                app.speedMps = 0.0
+                Field.entries.forEachIndexed { i, field -> fuel.show(field, 238, 190) { draws[i]++ } }
+                fuel.counters.reset()
+                draws = IntArray(Field.entries.size)
+                settings.registerOnSharedPreferenceChangeListener(watcher)
+                files.startWatching()
+                for (second in 1..4 * 3600)
+                    app.onStream(DataType.Type.ELAPSED_TIME, mapOf(DataType.Field.ELAPSED_TIME to second * 1000.0))
+            }
+            SystemClock.sleep(1000)
+            assertTrue(fuel.counters.wakeups <= 241, "calculations: ${fuel.counters.wakeups}")
+            assertTrue(draws.all { it <= 241 }, "pictures per field: ${draws.toList()}")
+            val seen = synchronized(stored) { stored.toList() }
+            assertTrue(seen.size <= fuel.counters.writes, "counted ${fuel.counters.writes} writes, but saw ${seen.groupingBy { it }.eachCount()}")
+            // two for every item that falls due (its hint, and once that the question waits), nothing by the clock
+            assertTrue(fuel.counters.writes <= 60, "writes: ${fuel.counters.writes} ${seen.groupingBy { it }.eachCount()}")
+            val before = fuel.counters.writes
+            onMain { fuel.act { it.extra(it.reserve().first().id) } }
+            assertTrue(fuel.counters.writes > before, "a tap is stored")
+        } finally {
+            settings.unregisterOnSharedPreferenceChangeListener(watcher)
+            files.stopWatching()
+            shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW default")
+            onMain { fuel.hideAll() }
+        }
     }
 
     @Test fun onlyTheStreamsThePlanNeedsAndNoneAfterTheRide() {
@@ -239,10 +283,97 @@ class FieldsE2eTest {
         waitFor { find("Einrichtung") != null }
         waitFor { find("Damit CarbStock während der Fahrt von selbst fragen darf.") != null }
         assertTrue(says("belegt · Frage geht in der Fahrt von selbst auf"))
-        assertTrue(says("offen · Verbindung über den Hotspot des iPhones"))
+        for (probe in Probe.entries.filter { !it.onDevice }) assertTrue(says("offen · ${probe.label}"), probe.label)
         shot("page-setup")
         scrollTo("Proben am Karoo")
         shot("page-probes")
+    }
+
+    @Test fun theItemOfTheTappedFieldComesFirst() {
+        start()
+        minute(25)
+        for ((field, first, picture) in listOf(Triple(Field.EAT, "Gegessen", "tapped-eat"), Triple(Field.DRINK, "Getrunken", "tapped-drink"), Triple(Field.EAT, "Gegessen", null))) {
+            host(field, 238, 190)
+            tapHost("Bestätigen und tauschen")
+            waitFor { find("Jetzt dran") != null && firstConfirm() == first }
+            if (picture != null) shot(picture)
+        }
+    }
+
+    private fun firstConfirm() = hostViews().filterIsInstance<TextView>().map { it.text.toString() }.firstOrNull { it == "Gegessen" || it == "Getrunken" }
+
+    @Test fun theOpenPageCountsDownWithTheRide() {
+        start()
+        minute(20)
+        host(Field.EAT, 238, 190)
+        tapHost("Bestätigen und tauschen")
+        waitFor { find("In 5 min") != null }
+        minute(22)
+        waitFor { find("In 3 min") != null }
+    }
+
+    /** As in the approved sketch: a pouch with a black middle, unlike the light bottle. */
+    @Test fun theGelIsAPouchNotASecondBottle() {
+        val gel = drawField(context, content(Field.EAT, Board.Riding(Ride(plan()), false)), 238, 390)
+        val sign = gel.parts.first { it.what == "Zeichen" }.box
+        val middle = gel.bitmap.getPixel((sign.left + sign.width() * 0.36f).toInt(), (sign.top + sign.height() * 0.42f).toInt())
+        assertTrue(luminance(middle) < 0.05, "the middle of the gel is not dark: ${Integer.toHexString(middle)}")
+    }
+
+    /** WCAG 1.4.11: what is filled and what is not differ at least 3 : 1. */
+    @Test fun barsAndBottleLevelsCanBeRead() {
+        val carbs = content(Field.CARBS, Board.Riding(Ride(plan()), false)).copy(fill = 0.5, marker = null)
+        val amount = drawField(context, carbs, 478, 190)
+        val bar = amount.parts.first { it.what == "Balken" }.box
+        fun at(x: Float) = amount.bitmap.getPixel(x.toInt(), bar.centerY().toInt())
+        val filled = contrast(at(bar.left + bar.width() * 0.25f), at(bar.left + bar.width() * 0.75f))
+        assertTrue(filled >= 3, "bar: $filled")
+        // half full and full: a full bottle must not look like an empty one
+        for (level in listOf(0.5, 1.0)) for (minute in listOf(3, 25)) {
+            val drink = content(Field.DRINK, Board.Riding(bottleAt(level, minute), false))
+            val drawn = drawField(context, drink, 238, 390)
+            val sign = drawn.parts.first { it.what == "Zeichen" }.box
+            // down the middle of the bottle, around the surface of the drink
+            val column = (26..76).map { drawn.bitmap.getPixel(sign.centerX().toInt(), (sign.top + sign.height() * it / 100).toInt()) }
+            val best = column.maxOf { a -> contrast(a, column.last()) }
+            assertTrue(best >= 3, "level $level at minute $minute (${drink.state}): $best")
+        }
+    }
+
+    private fun bottleAt(level: Double, minute: Int) = Ride(plan()).also { it.minute = minute; it.level("bottle-1", level) }
+
+    private fun luminance(color: Int) = android.graphics.Color.luminance(color).toDouble()
+    private fun contrast(a: Int, b: Int) = (maxOf(luminance(a), luminance(b)) + 0.05) / (minOf(luminance(a), luminance(b)) + 0.05)
+
+    /** Pictures of what the sample plan's first hours do not show: capsule, caffeine, half bottle, filled bar, long names. */
+    @Test fun theSignsLevelsAndLongNamesArePictured() {
+        fun ride(minute: Int, then: (Ride) -> Unit) = Board.Riding(Ride(plan()).also { it.minute = minute; then(it) }, false)
+        fun only(ride: Ride, id: String) {
+            while (true) { val other = ride.open().firstOrNull { it.item.id != id && it.item.kind == PlanItemKind.EAT } ?: break; ride.skip(other.item.id) }
+        }
+        val salted = Board.Riding(taken(105, 104), false)
+        val long = Board.Riding(Ride(FuelPlan.decode(planText().replace("Orangen-Gel", "Waldfrucht-Gel mit Koffein extra"))).also { it.minute = 25 }, false)
+        val cells = listOf(
+            "Kapsel" to content(Field.EAT, ride(90) { only(it, "i4") }),
+            "Koffein" to content(Field.EAT, ride(120) { only(it, "i5") }),
+            "Flasche halb" to content(Field.DRINK, ride(3) { it.level("bottle-1", 0.5) }),
+            "Flasche halb, Jetzt" to content(Field.DRINK, ride(25) { it.level("bottle-1", 0.5) }),
+            "Natrium gefüllt" to content(Field.SODIUM, salted),
+            "Carbs gefüllt" to content(Field.CARBS, salted),
+            "Langer Name" to content(Field.EAT, long),
+            "Langer Name im Plan" to content(Field.PLAN, long),
+        )
+        val picture = Bitmap.createBitmap(736, cells.size * 444, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(picture)
+        canvas.drawColor(if (theme == "dark") 0xff3a3a40.toInt() else 0xff9aa0a8.toInt())
+        val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = 26f; color = if (theme == "dark") -1 else -16777216 }
+        cells.forEachIndexed { i, (name, c) ->
+            val y = i * 444f
+            canvas.drawText(name, 10f, y + 32, text)
+            canvas.drawBitmap(drawField(context, c, 238, 390).bitmap, 10f, y + 44, null)
+            canvas.drawBitmap(drawField(context, c, 478, 390).bitmap, 254f, y + 44, null)
+        }
+        save(picture, "signs")
     }
 
     // --- states and pictures
@@ -250,13 +381,21 @@ class FieldsE2eTest {
     private fun planText() = context.assets.open("sample-plan.json").bufferedReader().readText()
     private fun plan() = FuelPlan.decode(planText())
 
+    /** A ride at [minute] on which everything due up to [until] was eaten and drunk. */
+    private fun taken(minute: Int, until: Int) = Ride(plan()).also { ride ->
+        for (m in 0..until) {
+            ride.minute = m
+            ride.open().filter { it.due <= m && it.item.kind != PlanItemKind.WATER }.forEach { ride.confirm(it.item.id) }
+        }
+        ride.minute = minute
+    }
+
     private fun boards(): List<Pair<String, Board>> {
-        fun ride(minute: Int, then: (Ride) -> Unit = {}) = Ride(plan()).also { it.minute = minute; then(it) }
         return listOf(
-            "open" to Board.Riding(ride(12), false),
-            "due" to Board.Riding(ride(25), false),
-            "pause" to Board.Riding(ride(68) { it.confirm(it.next()!!.item.id) }, true),
-            "done" to Board.Riding(ride(239) { r -> while (true) r.skip(r.open().firstOrNull()?.item?.id ?: break) }, false),
+            "open" to Board.Riding(taken(80, 72), false),
+            "due" to Board.Riding(taken(105, 99), false),
+            "pause" to Board.Riding(taken(135, 125), true),
+            "done" to Board.Riding(taken(239, 239).also { r -> while (true) r.skip(r.open().firstOrNull()?.item?.id ?: break) }, false),
             "no-plan" to Board.NoPlan,
             "unknown" to Board.UnknownVersion,
         )
