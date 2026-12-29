@@ -153,14 +153,20 @@ class FieldsE2eTest {
         shot("confirm-page")
         tap("Aus der Reserve")
         waitFor { fuel.ride!!.log.any { it.kind == LogKind.SWAPPED } }
+        scrollTo("Jetzt dran")
+        shot("swapped")
         scrollTo("Vertippt?")
         shot("swapped-undo")
+        // taking the swap back brings the planned gel back
+        tap("Rückgängig")
+        waitFor { fuel.ride!!.log.last().kind == LogKind.RETRACTED }
+        waitFor { find("Orangen-Gel") != null }
+        scrollTo("Jetzt dran")
+        shot("undone")
         tap("Gegessen")
         waitFor { fuel.ride!!.log.any { it.kind == LogKind.EATEN } }
         tap("Rückgängig")
         waitFor { fuel.ride!!.log.last().kind == LogKind.RETRACTED }
-        scrollTo("Jetzt dran")
-        shot("undone")
         scrollTo("Flaschen")
         tap("½")
         waitFor { fuel.ride!!.log.any { it.kind == LogKind.LEVEL } }
@@ -363,7 +369,7 @@ class FieldsE2eTest {
             "Langer Name" to content(Field.EAT, long),
             "Langer Name im Plan" to content(Field.PLAN, long),
         )
-        val picture = Bitmap.createBitmap(736, cells.size * 444, Bitmap.Config.ARGB_8888)
+        val picture = Bitmap.createBitmap(736, cells.size * 444 + 234, Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(picture)
         canvas.drawColor(if (theme == "dark") 0xff3a3a40.toInt() else 0xff9aa0a8.toInt())
         val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = 26f; color = if (theme == "dark") -1 else -16777216 }
@@ -373,6 +379,9 @@ class FieldsE2eTest {
             canvas.drawBitmap(drawField(context, c, 238, 390).bitmap, 10f, y + 44, null)
             canvas.drawBitmap(drawField(context, c, 478, 390).bitmap, 254f, y + 44, null)
         }
+        val below = cells.size * 444f
+        canvas.drawText("Langer Name, breites Feld", 10f, below + 32, text)
+        canvas.drawBitmap(drawField(context, content(Field.EAT, long), 478, 190).bitmap, 10f, below + 44, null)
         save(picture, "signs")
     }
 
