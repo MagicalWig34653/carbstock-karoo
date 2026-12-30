@@ -51,6 +51,11 @@ top; tap "Dabei nicht im Stand"; sleep 1
 if [ -n "$old" ]; then
   $ADB install -r "$new" | grep -q Success || fail "update"
 fi
+# the top of the page names the version that is installed now
+top
+version=$($ADB shell dumpsys package $pkg | sed -n 's/.*versionName=\([0-9.]*\).*/\1/p' | head -1)
+see "Version $version"
+shot smoke-2-installed-version
 top
 node "Dabei nicht im Stand" | grep -q 'checked="false"' || fail "the switch was lost"
 tap "Protokoll anzeigen"; sleep 1

@@ -12,11 +12,14 @@ gemessen ist (je 60 Minuten mit und ohne App).
 | Nur die nötigen Datenströme, nach der Fahrt abgemeldet, ohne Plan nichts | ein Fehler behoben (unten), ein Punkt offen (O1) |
 | Zeichnen nur bei geändertem Inhalt, nie bei dunklem Bildschirm | erfüllt; ein neu angemeldetes Feld bekommt immer ein erstes Bild |
 | Keine Wachhalte-Sperre, kein eigenes GPS, kein Bluetooth | erfüllt |
-| Netz nur bei offener Seite, nie in der Fahrt | erfüllt (Update-Suche, Hotspot-Probe) |
+| Netz nur bei offener Seite, nie in der Fahrt | erfüllt ab 0.6 (Update-Suche, Hotspot-Probe), siehe unten |
 | Speichern nur bei Ereignissen | erfüllt, siehe O3 |
 
 **Behoben:** Tempo und Abstand zum Abbiegen liefen die ganze Fahrt mit, auch ohne die Erlaubnis „Über anderen Apps“, mit der
 die Frage erst aufgehen kann. Der Test `onlyTheStreamsThePlanNeedsAndNoneAfterTheRide` war vorher rot.
+
+**Behoben in 0.6** (Fund der Abnahme): „Jetzt suchen“ ging auch während der Fahrt ins Netz. Der Knopf ist in der Fahrt jetzt
+ausgegraut, und die Suche selbst lehnt ab. Der Test `duringARideNothingSearchesForANewVersion` war vorher rot.
 
 ## Offen
 

@@ -212,7 +212,11 @@ class MainActivity : Activity() {
         card("8 · Updates").apply {
             help("Beim Öffnen sucht die App nach einer neuen Version, höchstens alle 6 Stunden und nie während einer Fahrt. Nach dem Update müssen die Schalter und das Protokoll noch da sein.")
             toggle("Nach neuen Versionen suchen", app.prefs.searchUpdates) { app.prefs.searchUpdates = it }
-            button("Jetzt suchen") { app.updates.check(force = true) }
+            val search = button("Jetzt suchen") { app.updates.check(force = true) }
+            followers += {
+                search.isEnabled = !app.updates.riding
+                search.alpha = if (app.updates.riding) 0.4f else 1f
+            }
             live(this) {
                 app.updates.status() ?: app.updates.available?.let { "Version ${it.version} ist da." }
                     ?: if (BuildConfig.MANIFEST_URL.isEmpty()) "Diese Testfassung sucht nicht." else "Suche ist aus."
