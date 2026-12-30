@@ -29,3 +29,4 @@
 | 29.12.2026 | Kleinste Schrift in den Feldern 11 dp; lange Namen brechen um, statt mit „…“ zu enden. Reicht auch das nicht, zeigt die Plan-Liste nur Zeichen und Zeit | In der Fahrt lesbar, nichts halb Gelesenes |
 | 29.12.2026 | Wer ein Feld antippt, sieht dessen Posten auf der Seite zuerst | Ein Tipp, dann bestätigen |
 | 29.12.2026 | Das Gel ist der Beutel aus dem abgenommenen Entwurf; der Flaschenstand hat immer eine dunkle Linie an der Oberfläche, der Balken ist im Hellen dunkel-bernstein | Vom Fläschchen unterscheidbar; Kontrast mindestens 3 : 1 |
+| 30.12.2026 | Tempo und Abstand zum Abbiegen werden in der Fahrt nur abonniert, wenn die Erlaubnis „Über anderen Apps“ da ist | Ohne sie geht die Frage nie von selbst auf, die Werte wären nur Stromverbrauch (Befund der Durchsicht von Stufe 4) |
