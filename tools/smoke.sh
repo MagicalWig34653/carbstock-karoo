@@ -36,7 +36,7 @@ from_background() {
 
 $ADB uninstall $pkg >/dev/null 2>&1
 $ADB install "${old:-$new}" | grep -q Success || fail "installation"
-open; see "CarbStock · Testversion"; shot smoke-1-first-start
+open; see "CarbStock"; shot smoke-1-first-start
 
 from_background
 log | grep -E 'NICHT von selbst|Trinkfrage offen' || fail "neither opened nor reported"
@@ -46,12 +46,14 @@ from_background
 log | grep -q 'Trinkfrage offen (von selbst nach 20 s)' || fail "did not open from the background with the permission"
 $ADB shell appops set $pkg SYSTEM_ALERT_WINDOW default
 
-top; tap "In der Fahrt jede Minute"; sleep 1
+# a switch that old and new versions share, turned off (on by default)
+top; tap "Dabei nicht im Stand"; sleep 1
 if [ -n "$old" ]; then
   $ADB install -r "$new" | grep -q Success || fail "update"
 fi
 top
-node "In der Fahrt jede Minute" | grep -q 'checked="true"' || fail "the switch was lost"
+node "Dabei nicht im Stand" | grep -q 'checked="false"' || fail "the switch was lost"
+tap "Protokoll anzeigen"; sleep 1
 node "Protokoll leeren" >/dev/null || fail "no log card"
 ui | grep -q 'Trinkfrage' || fail "the log was lost"
 shot smoke-2-after-update

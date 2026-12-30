@@ -40,7 +40,8 @@ class E2eTest {
     @Before fun fresh() {
         onMain {
             resumed()?.finish()
-            app.rideState(Ride.IDLE)
+            app.rideState(RideStatus.IDLE)
+            app.fuel.removePlan()
             app.speedMps = null
             app.location = null
             app.prefs.askByItself = false
@@ -52,7 +53,7 @@ class E2eTest {
 
     @Test fun thePageShowsEveryProbe() {
         open()
-        for (title in listOf("1 · Trinkfrage", "2 · Feld", "3 · Hinweis", "4 · Punkte", "5 · Text", "6 · Werte", "7 · Hotspot", "8 · Updates", "Protokoll"))
+        for (title in listOf("Einrichtung", "Plan", "Proben am Karoo", "1 · Trinkfrage", "2 · Feld", "3 · Hinweis", "4 · Punkte", "5 · Text", "6 · Werte", "7 · Hotspot", "8 · Updates", "Protokoll"))
             waitFor { find(title) != null }
         shot("page")
         for ((title, name) in listOf("3 · Hinweis" to "page-map", "6 · Werte" to "page-values", "8 · Updates" to "page-updates")) {
@@ -92,7 +93,7 @@ class E2eTest {
         onMain { assertTrue(resumed() is QuestionActivity, "closed before the key was released") }
         instrumentation.sendKeySync(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_NAVIGATE_IN))
         waitFor { "Trinkfrage: Ja, 2 Schlucke (Taste unten rechts)" in log() }
-        waitFor { find("CarbStock · Testversion") != null }
+        waitFor { find("Einrichtung") != null }
     }
 
     @Test fun backKeyMeansNoAndDoesNotLeaveThePage() {
@@ -107,17 +108,17 @@ class E2eTest {
     }
 
     @Test fun withoutAnswerTheQuestionClosesAndAPauseDuringItIsReported() {
-        onMain { app.rideState(Ride.RECORDING); app.ask(Source.BUTTON) }
+        onMain { app.rideState(RideStatus.RECORDING); app.ask(Source.BUTTON) }
         waitFor { find("2 Schlucke") != null }
-        onMain { app.rideState(Ride.PAUSED) }
+        onMain { app.rideState(RideStatus.PAUSED) }
         waitFor(15_000) { "keine Antwort, bleibt offen" in log() }
         waitFor { "ACHTUNG" in log() }
     }
 
     @Test fun anAutoPauseDuringTheQuestionIsNotBlamedOnTheKeys() {
-        onMain { app.rideState(Ride.RECORDING); app.ask(Source.BUTTON) }
+        onMain { app.rideState(RideStatus.RECORDING); app.ask(Source.BUTTON) }
         waitForQuestion()
-        onMain { app.rideState(Ride.PAUSED_AUTO) }
+        onMain { app.rideState(RideStatus.PAUSED_AUTO) }
         SystemClock.sleep(1100)
         key(KeyEvent.KEYCODE_NAVIGATE_IN)
         waitFor { "Während der Frage: keine Pause, keine Runde" in log() }
@@ -125,34 +126,29 @@ class E2eTest {
     }
 
     @Test fun byItselfOnlyWhenWantedAndNotWhileStanding() {
-        onMain { app.rideState(Ride.RECORDING); app.speedMps = 7.0; app.automaticQuestion() }
-        assertTrue("Trinkfrage offen" !in log())
-        onMain { app.prefs.askByItself = true; app.speedMps = 0.0; app.automaticQuestion() }
-        assertTrue("zurückgehalten: du stehst" in log())
-        onMain { app.speedMps = 7.0; app.automaticQuestion() }
-        waitFor { "Trinkfrage offen (von selbst in der Fahrt)" in log() }
-        waitFor { find("2 Schlucke") != null }
-    }
-
-    @Test fun tappingTheFieldOpensTheQuestion() {
-        context.startActivity(Intent().setClassName(context, "de.linolaske.carbstock.karoo.FieldHostActivity")
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        waitFor { find("Antippen") != null }
-        shot("field")
-        tap("Antippen")
-        waitFor { "Trinkfrage offen (Feld angetippt)" in log() }
-        waitFor { find("2 Schlucke") != null }
-        SystemClock.sleep(1100)
-        shot("question-over-ride")
-        tap("Ja")
-        waitFor { "Trinkfrage: Ja, 2 Schlucke (Tippen)" in log() }
+        shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
+        try {
+            fun minute(m: Int) = onMain { app.onStream(DataType.Type.ELAPSED_TIME, mapOf(DataType.Field.ELAPSED_TIME to m * 60_000.0)) }
+            onMain { app.fuel.loadSample(); app.rideState(RideStatus.RECORDING); app.speedMps = 7.0 }
+            minute(15)
+            assertTrue("offen (" !in log(), "switched off")
+            onMain { app.prefs.askByItself = true; app.speedMps = 0.0 }
+            minute(30)
+            assertTrue("zurückgehalten: du stehst" in log(), log())
+            onMain { app.speedMps = 7.0 }
+            minute(31)
+            waitFor { "Frage zum Essen offen (von selbst in der Fahrt)" in log() }
+            waitFor { find("Orangen-Gel") != null }
+        } finally {
+            shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW default")
+        }
     }
 
     @Test fun theMapButtonAndTheTextArrive() {
         context.startActivity(Intent(POI_ACTION).setPackage(context.packageName)
             .putExtra("poiId", "carbstock-1").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         waitFor { "Knopf am Kartenpunkt: angekommen (carbstock-1)" in log() }
-        onMain { app.rideState(Ride.RECORDING); app.rideState(Ride.PAUSED) }
+        onMain { app.fuel.loadSample(); app.rideState(RideStatus.RECORDING); app.rideState(RideStatus.PAUSED) }
         assertTrue("Text in der Zwischenablage" in log())
         open()
         scrollTo("4 · Punkte")
@@ -189,9 +185,11 @@ class E2eTest {
     @Test fun dataIsOnlyRequestedDuringARideOrWhileThePageIsOpen() {
         SystemClock.sleep(500)
         assertEquals(0, app.listening, "without ride and page")
-        onMain { app.rideState(Ride.RECORDING) }
+        onMain { app.rideState(RideStatus.RECORDING) }
+        assertEquals(0, app.listening, "a ride without a plan needs nothing")
+        onMain { app.rideState(RideStatus.IDLE); app.fuel.loadSample(); app.rideState(RideStatus.RECORDING) }
         assertTrue(app.listening > 0)
-        onMain { app.rideState(Ride.IDLE) }
+        onMain { app.rideState(RideStatus.IDLE) }
         assertEquals(0, app.listening, "after the ride")
         open()
         assertTrue(app.listening > 0)
@@ -199,28 +197,19 @@ class E2eTest {
         waitFor { app.listening == 0 }
     }
 
-    @Test fun theMinuteTimerOnlyRunsWhenTheQuestionMayOpenByItself() {
-        onMain { app.rideState(Ride.RECORDING) }
-        assertTrue(!app.timerRunning)
-        onMain { app.askByItself(true) }
-        assertTrue(app.timerRunning)
-        onMain { app.askByItself(false) }
-        assertTrue(!app.timerRunning)
-    }
-
     @Test fun rideTimeAndGradeAreReportedWithoutARouteAndThroughAPause() {
         onMain {
-            app.rideState(Ride.RECORDING)
+            app.rideState(RideStatus.RECORDING)
             app.onStream(DataType.Type.ELAPSED_TIME, mapOf(DataType.Field.ELAPSED_TIME to 125_000.0))
             app.onStream(DataType.Type.ELEVATION_GRADE, mapOf(DataType.Field.ELEVATION_GRADE to 1.5))
         }
         assertTrue("Ohne geladene Route: Fahrzeit kommt an" in log())
         assertTrue("Ohne geladene Route: Steigung kommt an" in log())
-        onMain { app.rideState(Ride.PAUSED) }
+        onMain { app.rideState(RideStatus.PAUSED) }
         SystemClock.sleep(8_500)
-        onMain { app.rideState(Ride.RECORDING) }
+        onMain { app.rideState(RideStatus.RECORDING) }
         assertTrue("Fahrzeit stand in der Pause still" in log(), log())
-        onMain { app.rideState(Ride.IDLE) }
+        onMain { app.rideState(RideStatus.IDLE) }
         assertTrue("Datenströme in" in log())
         assertTrue("Fahrzeit 1" in log())
     }
@@ -235,16 +224,17 @@ class E2eTest {
             app.map = recorder(sent)
         }
         assertTrue(sent.single() is ShowSymbols, "first they have to be seen")
-        waitFor(15_000) { sent.lastOrNull() is HideSymbols }
-        assertTrue("Entfernen gesendet" in log())
+        // the app writes its log line right after handing the effect over
+        waitFor(15_000) { sent.lastOrNull() is HideSymbols && "Entfernen gesendet" in log() }
         onMain { app.map = null }
     }
 
     @Test fun theLogSpeaksGermanAndAClearedLogComesBack() {
-        onMain { app.rideState(Ride.RECORDING); app.rideState(Ride.PAUSED) }
+        onMain { app.fuel.loadSample(); app.rideState(RideStatus.RECORDING); app.rideState(RideStatus.PAUSED) }
         assertTrue("Zwischenablage (Fahrt: pausiert)" in log(), log())
         open()
         scrollTo("Protokoll")
+        tap("Protokoll anzeigen")
         tap("Protokoll leeren")
         assertTrue("Fahrt: pausiert" !in log())
         tap("Leeren rückgängig machen")
@@ -258,18 +248,13 @@ class E2eTest {
         shot("page-log")
     }
 
-    @Test fun aHiddenFieldAndALateHintAreWrittenDown() {
-        val field = recorder(mutableListOf<Any>())
-        onMain { app.fieldShown(field) }
-        assertTrue("Feld angemeldet" in log())
-        onMain { field.cancel() }
-        assertTrue("Feld abgemeldet" in log())
+    @Test fun aLateHintIsWrittenDown() {
         onMain { app.alertLater(1_000) }
         waitFor { "nach 1 s statt 1 s" in log() }
     }
 
     @Test fun duringARideThePhoneCannotReachTheKaroo() {
-        onMain { app.rideState(Ride.RECORDING) }
+        onMain { app.rideState(RideStatus.RECORDING) }
         open()
         SystemClock.sleep(500)
         assertTrue(runCatching { URL("http://127.0.0.1:$PROBE_PORT/").readText() }.isFailure)
@@ -288,9 +273,13 @@ class E2eTest {
 
     private fun log() = app.prefs.log
 
+    private fun shell(command: String) {
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
+    }
+
     private fun open() {
         context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        waitFor { find("CarbStock · Testversion") != null }
+        waitFor { find("Einrichtung") != null }
     }
 
     private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)

@@ -27,6 +27,8 @@ jobs:
           distribution: temurin
           java-version: 25
           cache: gradle
+      # the shared test cases are a copy from CarbStock; a copy that differs from the noted commit fails here
+      - run: tools/check-fixtures.sh
       - run: ./gradlew :core:test
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

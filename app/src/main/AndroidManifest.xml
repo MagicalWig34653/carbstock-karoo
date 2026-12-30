@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- the update check, which only reads the manifest.json of the latest release, and the Wi-Fi probe -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- only asked for by hand, to try whether it lets the drink question open over the ride page -->
+    <!-- allowed by hand in the setup: without it Android does not let a question open over the ride page -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
@@ -27,6 +27,10 @@
         <!-- its own task, so that only the question comes up over the ride page -->
         <activity android:name=".QuestionActivity" android:exported="false" android:launchMode="singleInstance"
             android:taskAffinity="" android:excludeFromRecents="true" android:theme="@style/Theme.Question" />
+        <!-- confirming, swapping and the bottle, opened by tapping a data field -->
+        <activity android:name=".RideActivity" android:exported="false" android:launchMode="singleTask"
+            android:taskAffinity="de.linolaske.carbstock.karoo.ride" />
+        <receiver android:name=".FieldButtons" android:exported="false" />
         <service android:name=".CarbStockExtension" android:exported="true">
             <intent-filter><action android:name="io.hammerhead.karooext.KAROO_EXTENSION" /></intent-filter>
             <meta-data android:name="io.hammerhead.karooext.EXTENSION_INFO" android:resource="@xml/extension_info" />

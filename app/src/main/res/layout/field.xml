@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/field"
-    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
-    android:gravity="center" android:padding="6dp" android:background="@color/card">
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Trinken?"
-        android:textColor="@color/ink" android:textSize="24sp" android:textStyle="bold" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Antippen"
-        android:textColor="@color/muted" android:textSize="16sp" />
-</LinearLayout>
+<!-- The picture and, invisible over it, what can be tapped. The button row is the lower 28 % (BUTTON_SHARE). -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/field"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/picture" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="fitXY" />
+    <FrameLayout android:id="@+id/open" android:layout_width="match_parent" android:layout_height="match_parent" />
+    <LinearLayout android:id="@+id/buttons" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:weightSum="100">
+        <!-- RemoteViews knows no plain View -->
+        <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="72" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="28">
+            <FrameLayout android:id="@+id/later" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+            <FrameLayout android:id="@+id/confirm" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

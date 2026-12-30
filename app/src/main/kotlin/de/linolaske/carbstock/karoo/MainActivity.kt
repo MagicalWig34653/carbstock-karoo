@@ -32,8 +32,13 @@ class MainActivity : Activity() {
     private lateinit var page: LinearLayout
     /** Parts of the page that follow the state without rebuilding it. */
     private val followers = mutableListOf<() -> Unit>()
-    private val hotspot = HotspotProbe { from -> app.log("Netz: Aufruf von $from beantwortet") }
+    private val hotspot = HotspotProbe { from ->
+        app.log("Netz: Aufruf von $from beantwortet")
+        if (from != "127.0.0.1") app.prove(Probe.HOTSPOT)
+    }
     private val say = HashMap<String, String>()
+
+    private var logOpen = false
 
     private val closeDoor = Runnable { hotspot.stop(); refresh() }
 
@@ -59,7 +64,7 @@ class MainActivity : Activity() {
         app.onChange = ::refresh
         app.updates.onChange = { runOnUiThread(::refresh) }
         // no search and no open door during a ride
-        if (app.ride == Ride.IDLE) {
+        if (app.ride == RideStatus.IDLE) {
             app.updates.check()
             hotspot.start()
             app.handler.postDelayed(closeDoor, HOTSPOT_MS)
@@ -79,16 +84,62 @@ class MainActivity : Activity() {
 
     /** The page is drawn again only when something changed. */
     private fun refresh() {
-        if (app.ride != Ride.IDLE) hotspot.stop()
+        if (app.ride != RideStatus.IDLE) hotspot.stop()
         followers.forEach { it() }
     }
 
     private fun build() {
-        page.addView(text("CarbStock · Testversion", 22f, bold = true))
+        page.addView(text("CarbStock", 22f, bold = true))
         live(page) { "Version ${BuildConfig.VERSION_NAME} · Karoo-Software ${Build.VERSION.INCREMENTAL}" }
         val news = card("Neue Version")
         live(news) { app.updates.available?.let { "Version ${it.version} ist da. Der Karoo bietet sie bei den Erweiterungen an.\n${it.notes ?: ""}" } ?: "" }
         followers += { news.visibility = if (app.updates.available != null) View.VISIBLE else View.GONE }
+        card("Einrichtung").apply {
+            help("Damit CarbStock während der Fahrt von selbst fragen darf.")
+            val state = text("", 16f, bold = true).also(::addView)
+            val allow = button("Über anderen Apps erlauben") {
+                runCatching { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+                    .onFailure { app.log("Der Karoo hat keine Seite für „Über anderen Apps“"); say["setup"] = "Diese Einstellung gibt es hier nicht." }
+            }
+            val without = text("Ohne sie kommt ein Hinweis, und du tippst auf ein CarbStock-Feld.", 14f, muted = true).also(::addView)
+            live(this) { say["setup"] ?: "" }
+            followers += {
+                val granted = Settings.canDrawOverlays(this@MainActivity)
+                state.text = if (granted) "✓ Über anderen Apps: erlaubt" else "Über anderen Apps: noch nicht erlaubt"
+                allow.visibility = if (granted) View.GONE else View.VISIBLE
+                without.visibility = allow.visibility
+            }
+            toggle("In der Fahrt von selbst fragen", app.prefs.askByItself) { app.askByItself(it) }
+            toggle("Dabei nicht im Stand und kurz vor dem Abbiegen", app.prefs.holdBack) { app.prefs.holdBack = it; app.listen() }
+        }
+
+        card("Plan").apply {
+            live(this) {
+                app.fuel.plan?.let {
+                    "${it.title} · ${it.durationMinutes / 60}:${(it.durationMinutes % 60).toString().padStart(2, '0')} h · " +
+                        "${Math.round(it.carbsPerHourG)} g Carbs je Stunde · ${it.items.size} Posten"
+                } ?: if (app.fuel.unknownVersion) "Der Plan ist neuer als diese App. Bitte CarbStock aktualisieren."
+                else "Noch kein Plan. Zum Ausprobieren den Beispielplan laden."
+            }
+            help("Die Datenfelder „Als Nächstes“, „Nur Essen“, „Nur Trinken“, „Carbs“, „Natrium“ und „Plan“ legst du am Karoo auf deine Fahrtseiten. Ein neuer Plan gilt ab der nächsten Fahrt.")
+            val open = button("Bestätigen und tauschen") { startActivity(Intent(this@MainActivity, RideActivity::class.java)) }
+            val load = button("Beispielplan laden") { app.fuel.loadSample() }
+            val remove = button("Plan entfernen", quiet = true) { app.fuel.removePlan() }
+            followers += {
+                val loaded = app.fuel.plan != null || app.fuel.unknownVersion
+                open.visibility = if (app.fuel.plan != null && app.ride != RideStatus.IDLE) View.VISIBLE else View.GONE
+                load.visibility = if (loaded) View.GONE else View.VISIBLE
+                remove.visibility = if (loaded) View.VISIBLE else View.GONE
+            }
+        }
+
+        card("Proben am Karoo").apply {
+            help("Was auf dem Gerät schon belegt ist und was noch offen ist.")
+            live(this) {
+                Probe.entries.sortedBy { app.proven(it) }.joinToString("\n") { (if (app.proven(it)) "belegt · " else "offen · ") + it.label }
+            }
+        }
+
         page.addView(text("Keine echte Fahrt nötig. Zum Prüfen von Pause und Runde eine Testfahrt im Stand starten und danach verwerfen.", 14f, muted = true))
 
         card("1 · Trinkfrage und Tasten").apply {
@@ -100,22 +151,10 @@ class MainActivity : Activity() {
                 say["ask"] = "Wechsle jetzt zur Fahrtseite und warte."
             }
             live(this) { say["ask"] ?: "" }
-            toggle("In der Fahrt jede Minute von selbst fragen", app.prefs.askByItself) { app.askByItself(it) }
-            toggle("Dabei nicht im Stand und kurz vor dem Abbiegen", app.prefs.holdBack) { app.prefs.holdBack = it }
-            val allow = button("Über anderen Apps erlauben") {
-                runCatching { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
-                    .onFailure { app.log("Der Karoo hat keine Seite für „Über anderen Apps“"); say["ask"] = "Diese Einstellung gibt es hier nicht." }
-            }
-            val allowHint = text("Nur nötig, wenn die Frage nicht von selbst aufgeht.", 14f, muted = true).also(::addView)
-            followers += {
-                val v = if (Settings.canDrawOverlays(this@MainActivity)) View.GONE else View.VISIBLE
-                allow.visibility = v
-                allowHint.visibility = v
-            }
         }
 
         card("2 · Feld antippen").apply {
-            help("Auf einer Fahrtseite das Feld „CarbStock Test“ hinzufügen und antippen: Die Frage geht auf. Danach lange drücken: Kommt noch das Menü des Karoo?")
+            help("Auf einer Fahrtseite ein CarbStock-Feld antippen: Die Seite zum Bestätigen geht auf. Danach lange drücken: Kommt noch das Menü des Karoo?")
         }
 
         card("3 · Hinweis auf anderen Seiten").apply {
@@ -141,7 +180,10 @@ class MainActivity : Activity() {
 
         card("5 · Text für die Beschreibung").apply {
             help("Testfahrt beenden und auf der Seite danach in die Beschreibung einfügen. Der Text liegt dann schon bereit.")
-            button("Text jetzt kopieren") { app.copyText(); say["text"] = "Kopiert." }
+            button("Text jetzt kopieren") {
+                say["text"] = if (app.fuel.pasteText() == null) "Noch keine Fahrt mit Plan." else "Kopiert."
+                app.copyText()
+            }
             live(this) { say["text"] ?: "" }
         }
 
@@ -162,7 +204,7 @@ class MainActivity : Activity() {
             help("Karoo mit dem Hotspot verbinden, diese Seite offen lassen und am iPhone in Safari die Adresse öffnen. Die Adresse geht 5 Minuten lang und nie während einer Fahrt.")
             live(this) {
                 if (!hotspot.running) {
-                    if (app.ride != Ride.IDLE) "Während einer Fahrt ist der Zugang aus." else "Zugang geschlossen. Öffne die App neu."
+                    if (app.ride != RideStatus.IDLE) "Während einer Fahrt ist der Zugang aus." else "Zugang geschlossen. Öffne die App neu."
                 } else hotspot.addresses().joinToString("\n") { "http://$it:$PROBE_PORT" }.ifEmpty { "Kein Netz. Erst mit WLAN oder Hotspot verbinden." }
             }
         }
@@ -178,12 +220,14 @@ class MainActivity : Activity() {
         }
 
         card("Protokoll").apply {
-            live(this) { app.prefs.log.lineSequence().take(LOG_SHOWN).joinToString("\n").ifEmpty { "Noch nichts passiert." } }
+            val show = button("Protokoll anzeigen", quiet = true) { logOpen = !logOpen }
+            live(this) { if (!logOpen) "" else app.prefs.log.lineSequence().take(LOG_SHOWN).joinToString("\n").ifEmpty { "Noch nichts passiert." } }
             val clear = button("Protokoll leeren", quiet = true) { app.clearLog() }
             val undo = button("Leeren rückgängig machen", quiet = true) { app.restoreLog() }
             followers += {
-                clear.visibility = if (app.prefs.log.isEmpty()) View.GONE else View.VISIBLE
-                undo.visibility = if (app.prefs.cleared.isEmpty()) View.GONE else View.VISIBLE
+                show.text = if (logOpen) "Protokoll ausblenden" else "Protokoll anzeigen"
+                clear.visibility = if (!logOpen || app.prefs.log.isEmpty()) View.GONE else View.VISIBLE
+                undo.visibility = if (!logOpen || app.prefs.cleared.isEmpty()) View.GONE else View.VISIBLE
             }
         }
     }

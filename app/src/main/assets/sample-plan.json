@@ -1,0 +1,50 @@
+{
+  "formatVersion": 1,
+  "id": "0B6E3C10-0000-4000-8000-000000000001",
+  "revision": 1,
+  "title": "Beispielrunde",
+  "sport": "cycling",
+  "durationMinutes": 240,
+  "distanceMeters": 60000,
+  "builtWithRoute": false,
+  "carbsPerHourG": 80,
+  "sodiumPerHourMg": 500,
+  "sipMl": 30,
+  "drinkIntervalMinutes": 15,
+  "delayMode": "protectGap",
+  "minGapMinutes": 20,
+  "items": [
+    {"id": "i1", "kind": "eat", "anchor": {"minute": 25, "meters": 10000}, "portions": 1, "isPinned": false,
+     "product": {"id": "gel-orange", "name": "Orangen-Gel", "flavor": "Orange", "packColor": "orange", "category": "gel",
+                 "hasCaffeine": false, "hasBicarbonate": false, "carbsG": 40, "sodiumMg": 0}},
+    {"id": "i2", "kind": "eat", "anchor": {"minute": 70}, "portions": 1, "isPinned": false,
+     "product": {"id": "bar", "name": "Riegel", "flavor": "Kakao", "packColor": "navy", "category": "bar",
+                 "hasCaffeine": false, "hasBicarbonate": false, "carbsG": 45, "sodiumMg": 120}},
+    {"id": "i3", "kind": "water", "anchor": {"minute": 72}, "portions": 1, "isPinned": false},
+    {"id": "i4", "kind": "eat", "anchor": {"minute": 100}, "portions": 1, "isPinned": false,
+     "product": {"id": "salt", "name": "Salzkapsel", "category": "supplement",
+                 "hasCaffeine": false, "hasBicarbonate": false, "carbsG": 0, "sodiumMg": 215}},
+    {"id": "i5", "kind": "eat", "anchor": {"minute": 130}, "portions": 1, "isPinned": false,
+     "product": {"id": "gel-cola", "name": "Cola-Gel", "flavor": "Cola", "packColor": "cola", "category": "gel",
+                 "hasCaffeine": true, "hasBicarbonate": false, "carbsG": 40, "sodiumMg": 100}},
+    {"id": "i6", "kind": "refill", "anchor": {"minute": 140}, "portions": 1, "isPinned": false,
+     "bottleID": "bottle-1"},
+    {"id": "i7", "kind": "eat", "anchor": {"minute": 165}, "portions": 1, "isPinned": false,
+     "product": {"id": "bar", "name": "Riegel", "flavor": "Kakao", "packColor": "navy", "category": "bar",
+                 "hasCaffeine": false, "hasBicarbonate": false, "carbsG": 45, "sodiumMg": 120}},
+    {"id": "i8", "kind": "eat", "anchor": {"minute": 210}, "portions": 1, "isPinned": false,
+     "product": {"id": "gel-orange", "name": "Orangen-Gel", "flavor": "Orange", "packColor": "orange", "category": "gel",
+                 "hasCaffeine": false, "hasBicarbonate": false, "carbsG": 40, "sodiumMg": 0}}
+  ],
+  "bottles": [
+    {"id": "bottle-1", "volumeMl": 750, "saltG": 1.5,
+     "ingredients": [{"portions": 2, "product": {"id": "powder", "name": "Iso-Pulver", "flavor": "Zitrone", "packColor": "yellow",
+       "category": "drink", "hasCaffeine": false, "hasBicarbonate": false, "carbsG": 40, "sodiumMg": 150}}]}
+  ],
+  "reserve": [
+    {"portions": 1, "product": {"id": "gel-cherry", "name": "Kirsch-Gel", "flavor": "Kirsche", "packColor": "cherry",
+     "category": "gel", "hasCaffeine": true, "hasBicarbonate": false, "carbsG": 25, "sodiumMg": 0}},
+    {"portions": 1, "product": {"id": "chews", "name": "Fruchtgummi", "packColor": "strawberry", "category": "jelly",
+     "hasCaffeine": false, "hasBicarbonate": false, "carbsG": 30, "sodiumMg": 40}}
+  ]
+}

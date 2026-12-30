@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ExtensionInfo displayName="@string/app_name" icon="@drawable/ic_carbstock" id="carbstock" scansDevices="false" mapLayer="true">
-    <DataType typeId="test" displayName="@string/field_name" description="@string/field_description"
+    <DataType typeId="next" displayName="@string/field_next" description="@string/field_next_description"
+        graphical="true" icon="@drawable/ic_carbstock" />
+    <DataType typeId="eat" displayName="@string/field_eat" description="@string/field_eat_description"
+        graphical="true" icon="@drawable/ic_carbstock" />
+    <DataType typeId="drink" displayName="@string/field_drink" description="@string/field_drink_description"
+        graphical="true" icon="@drawable/ic_carbstock" />
+    <DataType typeId="carbs" displayName="@string/field_carbs" description="@string/field_carbs_description"
+        graphical="true" icon="@drawable/ic_carbstock" />
+    <DataType typeId="sodium" displayName="@string/field_sodium" description="@string/field_sodium_description"
+        graphical="true" icon="@drawable/ic_carbstock" />
+    <DataType typeId="plan" displayName="@string/field_plan" description="@string/field_plan_description"
         graphical="true" icon="@drawable/ic_carbstock" />
 </ExtensionInfo>

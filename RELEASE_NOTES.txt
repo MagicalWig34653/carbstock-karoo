@@ -1,1 +1,1 @@
-Update-Probe: Diese Version ist inhaltlich wie 0.3. Kommt sie an und sind Schalter und Protokoll noch da, klappen die Updates.
+Neu: sechs Datenfelder für die Fahrtseiten, Hinweise und die Frage zum fälligen Posten, Bestätigen, Tauschen und Flaschenstand, Text für die Fahrtbeschreibung. Der Plan ist vorerst ein eingebauter Beispielplan. Stromverbrauch am Karoo noch nicht gemessen.
