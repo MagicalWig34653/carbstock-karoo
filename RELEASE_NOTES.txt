@@ -1,1 +1,1 @@
-Neu: sechs Datenfelder für die Fahrtseiten, Hinweise und die Frage zum fälligen Posten, Bestätigen, Tauschen und Flaschenstand, Text für die Fahrtbeschreibung. Der Plan ist vorerst ein eingebauter Beispielplan. Stromverbrauch am Karoo noch nicht gemessen.
+Während einer Fahrt sucht die App jetzt auch auf Knopfdruck nicht mehr nach neuen Versionen. Sonst wie 0.5. Stromverbrauch am Karoo noch nicht gemessen.

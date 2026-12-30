@@ -26,6 +26,7 @@ import java.net.ServerSocket
 import java.net.URL
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -251,6 +252,27 @@ class E2eTest {
     @Test fun aLateHintIsWrittenDown() {
         onMain { app.alertLater(1_000) }
         waitFor { "nach 1 s statt 1 s" in log() }
+    }
+
+    @Test fun duringARideNothingSearchesForANewVersion() {
+        ServerSocket(0).use { server ->
+            server.soTimeout = 1500
+            onMain { app.updates.source = "http://127.0.0.1:${server.localPort}/manifest.json"; app.rideState(RideStatus.RECORDING) }
+            try {
+                open()
+                scrollTo("8 · Updates")
+                waitFor { find("Während der Fahrt wird nicht gesucht.") != null }
+                var enabled = true
+                val button = find("Jetzt suchen")!!
+                onMain { enabled = button.isEnabled }
+                assertFalse(enabled, "the button is greyed out during a ride")
+                shot("update-in-ride")
+                onMain { app.updates.check(force = true) }
+                assertTrue(runCatching { server.accept() }.isFailure, "a request went out during a ride")
+            } finally {
+                onMain { app.updates.source = "" }
+            }
+        }
     }
 
     @Test fun duringARideThePhoneCannotReachTheKaroo() {

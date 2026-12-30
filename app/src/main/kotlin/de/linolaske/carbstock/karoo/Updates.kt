@@ -26,10 +26,12 @@ class Updates(private val app: App) {
     @Volatile var onChange: (() -> Unit)? = null
 
     val available: Release? get() = release?.takeIf { on && it.versionCode > BuildConfig.VERSION_CODE }
+    val riding: Boolean get() = app.ride != RideStatus.IDLE
     private val on: Boolean get() = source.isNotEmpty() && app.prefs.searchUpdates
 
     fun status(): String? = when {
         !on -> null
+        riding -> "Während der Fahrt wird nicht gesucht."
         running -> "Suche läuft …"
         error != null -> error
         available != null -> null // already in the heading
@@ -39,6 +41,7 @@ class Updates(private val app: App) {
 
     @Synchronized fun check(force: Boolean = false) {
         if (!on) { error = null; return }
+        if (riding) return // not even on request: no network during a ride (konzept-karoo.md 7.1)
         val now = System.currentTimeMillis()
         if (running || !force && now - app.prefs.manifestAt in 0 until EVERY_MS) return
         running = true
