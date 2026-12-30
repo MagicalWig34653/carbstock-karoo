@@ -228,7 +228,8 @@ class App : Application() {
         val plan = fuel.plan
         if (ride != RideStatus.IDLE && plan != null) {
             wanted += listOf("lap", DataType.Type.ELAPSED_TIME)
-            if (prefs.askByItself && prefs.holdBack) wanted += listOf(DataType.Type.SPEED, DataType.Type.DISTANCE_TO_NEXT_TURN)
+            // without the permission the question never opens by itself, so nothing has to be held back
+            if (prefs.askByItself && prefs.holdBack && Settings.canDrawOverlays(this)) wanted += listOf(DataType.Type.SPEED, DataType.Type.DISTANCE_TO_NEXT_TURN)
             if (plan.builtWithRoute) wanted += listOf("navigation", DataType.Type.DISTANCE_TO_DESTINATION)
         }
         (consumers.keys - wanted).toList().forEach { karoo.removeConsumer(consumers.remove(it)!!) }

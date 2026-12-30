@@ -278,8 +278,16 @@ class FieldsE2eTest {
         assertEquals(emptySet(), app.subscriptions, "without a plan nothing runs")
         onMain { app.rideState(RideStatus.IDLE); fuel.loadSample(); app.rideState(RideStatus.RECORDING) }
         assertEquals(setOf("lap", DataType.Type.ELAPSED_TIME), app.subscriptions)
+        shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW default")
         onMain { app.askByItself(true) }
-        assertEquals(setOf("lap", DataType.Type.ELAPSED_TIME, DataType.Type.SPEED, DataType.Type.DISTANCE_TO_NEXT_TURN), app.subscriptions)
+        assertEquals(setOf("lap", DataType.Type.ELAPSED_TIME), app.subscriptions, "a question that may never open needs no speed")
+        shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
+        try {
+            onMain { app.askByItself(true) }
+            assertEquals(setOf("lap", DataType.Type.ELAPSED_TIME, DataType.Type.SPEED, DataType.Type.DISTANCE_TO_NEXT_TURN), app.subscriptions)
+        } finally {
+            shell("appops set ${context.packageName} SYSTEM_ALERT_WINDOW default")
+        }
         onMain { app.rideState(RideStatus.IDLE) }
         assertEquals(emptySet(), app.subscriptions, "after the ride")
     }
